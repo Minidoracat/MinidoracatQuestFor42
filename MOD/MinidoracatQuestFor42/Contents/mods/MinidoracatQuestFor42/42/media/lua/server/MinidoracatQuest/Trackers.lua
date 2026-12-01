@@ -323,6 +323,15 @@ end
 local function stopped(self) self.mqStopped = true end
 local function milkQty(self) return self.animal:getData():getMilkQuantity() end
 local function woolQty(self) return self.animal:getData():getWoolQuantity() end
+-- Eggs: one per egg that left the nest box during the call. Vanilla takes them with an unchecked removeEgg(0)
+-- (MP server animEvent "update", SP update; ISHutchGrabEgg.lua:21,54), and the MP server emulates "update" every
+-- timePerEgg*20 ms until the client ends the action (:46-49,70-71): on an emptied box the Java exception is only
+-- logged (MethodCaller.call) and the event runs on, so counting events overcounts
+local function eggsNb(self) return self.nestbox ~= nil and self.nestbox:getEggsNb() or nil end
+local function eggsTaken(self, _, before)
+    local now = before ~= nil and eggsNb(self)
+    if now and now < before then add(self.character, "egg.count", before - now) end
+end
 
 function T.installActions()
     local W = T.wrap
@@ -382,21 +391,8 @@ function T.installActions()
     W("ISShearAnimal", ISShearAnimal, "animEvent", marksTaken(woolQty))
     W("ISShearAnimal", ISShearAnimal, "complete", sessionTaken("shear.count"))
     W("ISShearAnimal", ISShearAnimal, "forceStop", stopped)
-    -- eggs: one per egg; MP server takes them in animEvent("update") (ISHutchGrabEgg.lua:52-61), SP in update()
-    local eggEvent = ISHutchGrabEgg and ISHutchGrabEgg.animEvent
-    if type(eggEvent) == "function" then
-        ISHutchGrabEgg.animEvent = function(self, event, parameter)
-            local result = eggEvent(self, event, parameter)
-            if isServer() and event == "update" and isHuman(self.character) then guard("ISHutchGrabEgg.animEvent", add, self.character, "egg.count") end
-            return result
-        end
-    else
-        T.missing[#T.missing + 1] = "ISHutchGrabEgg.animEvent"
-    end
-    W("ISHutchGrabEgg", ISHutchGrabEgg, "update", function(self, _, before)
-        local n = (self.lastTimer or 0) - (before or 0)
-        if n > 0 then add(self.character, "egg.count", n) end
-    end, function(self) return self.lastTimer or 0 end)
+    W("ISHutchGrabEgg", ISHutchGrabEgg, "animEvent", eggsTaken, eggsNb)
+    W("ISHutchGrabEgg", ISHutchGrabEgg, "update", eggsTaken, eggsNb)
     W("ISRepairEngine", ISRepairEngine, "complete", function(self, _, cond)
         if cond ~= nil and self.part:getCondition() > cond then add(self.character, "mech.repair") end
     end, function(self) return self.part:getCondition() end)

@@ -33,8 +33,13 @@ return function(T)
             updateModData = function() end,
         }
         ISPickupFishAction = { complete = function() return true end }
-        ISHutchGrabEgg = { animEvent = function() return "egg-event" end,
-            update = function(self) self.lastTimer = self.lastTimer + 2 end }
+        -- both take with an unchecked removeEgg(0) (ISHutchGrabEgg.lua:21,54); on an empty box the Java exception is
+        -- only logged (MethodCaller.call) and the rest runs, so the fake takes nothing and goes on
+        local function grab(self) if self.nestbox.eggs > 0 then self.nestbox.eggs = self.nestbox.eggs - 1 end end
+        ISHutchGrabEgg = { animEvent = function(self, event)
+                if event == "update" then grab(self) end
+                return "egg-event"
+            end, update = grab }
         -- milk()/shearAnimal take from the animal per tick; complete() returns true either way (ISMilkAnimal.lua:195-198).
         -- Single player stops the session inside the tick with the Lua forceStop instead: milk() returns right after it
         -- (dry / full / stress, ISMilkAnimal.lua:60-113); update() can stop on stress and still shear that tick
@@ -332,10 +337,16 @@ return function(T)
     T.check(tot("fish.caught") == 1 and tot("fish.night") == 1, "fish (not junk), night fish")
     T.hour = 12
 
-    T.check(ISHutchGrabEgg.animEvent({ character = p }, "update") == "egg-event", "egg animEvent passthrough")
-    ISHutchGrabEgg.animEvent({ character = p }, "other")
-    ISHutchGrabEgg.update({ character = p, lastTimer = 0 })
-    T.check(tot("egg.count") == 3, "eggs: 1 from server animEvent + 2 from SP update")
+    local function hutch(n) return { character = p, nestbox = { eggs = n, getEggsNb = function(b) return b.eggs end } } end
+    local srv, solo = hutch(2), hutch(1)
+    T.check(ISHutchGrabEgg.animEvent(srv, "update") == "egg-event", "egg animEvent passthrough")
+    ISHutchGrabEgg.animEvent(srv, "other")
+    ISHutchGrabEgg.animEvent(srv, "update")
+    ISHutchGrabEgg.animEvent(srv, "update")   -- MP server: box emptied, the client has not ended the action yet
+    ISHutchGrabEgg.animEvent(srv, "update")
+    ISHutchGrabEgg.update(solo)
+    ISHutchGrabEgg.update(solo)
+    T.check(tot("egg.count") == 3, "eggs: one per egg taken (2 server animEvent + 1 SP update); events on an empty box do not count")
 
     local function animalAction(take)
         local a = { milk = 1, wool = 2 }

@@ -324,8 +324,7 @@ local function stopped(self) self.mqStopped = true end
 local function milkQty(self) return self.animal:getData():getMilkQuantity() end
 local function woolQty(self) return self.animal:getData():getWoolQuantity() end
 -- Eggs: one per egg that left the nest box during the call. Vanilla takes them with an unchecked removeEgg(0)
--- (MP server animEvent "update", SP update; ISHutchGrabEgg.lua:21,54), and the MP server emulates "update" every
--- timePerEgg*20 ms until the client ends the action (:46-49,70-71): on an emptied box the Java exception is only
+-- (MP server animEvent "update", SP update; ISHutchGrabEgg.lua:21,54); on an emptied box the Java exception is only
 -- logged (MethodCaller.call) and the event runs on, so counting events overcounts
 local function eggsNb(self) return self.nestbox ~= nil and self.nestbox:getEggsNb() or nil end
 local function eggsTaken(self, _, before)

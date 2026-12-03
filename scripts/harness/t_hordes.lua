@@ -9,7 +9,7 @@ return function(T)
     local TZ = 8
     -- Trackers' OnZombieDead path (a horde kill is an ordinary kill too); same fakes as t_catalog when it ran first
     getGameTime = getGameTime or function()
-        return { getHour = function() return T.hour or 12 end, getWorldAgeHours = function() return 100 end }
+        return { getHour = function() return T.hour or 12 end, getWorldAgeHours = function() return T.worldAge or 100 end }
     end
     RainManager = RainManager or { isRaining = function() return T.raining == true end }
 
@@ -1658,79 +1658,198 @@ return function(T)
         T.check(h.cur ~= nil and h.cur.id == 1 and h.perDay[keyOf(Q, d)] == 1, "slot 1 hits and is written: id 1, counted")
     end)
 
-    -- plan quest-horde-restart-corpses-1101, owner 2026-11-01: only the corpses of zombies Quest spawned for a horde go
-    section("corpses: the tag, the cap, the sweep; players' and other corpses stay", function()
+    -- plan quest-horde-restart-corpses-1101, owner 2026-11-01: only the corpses of zombies Quest spawned for a horde go;
+    -- since 0.9.3 only those the server listed as it saw them made (the corpse that got the zombie's inventory: its
+    -- ObjectID and death time)
+    section("corpses: listed as made, the cap, the sweep; players' and other corpses stay", function()
         local Q = boot()
         local H, root = Q.Hordes, Q.Store.root()
-        local TAG = H.CORPSE_TAG
+        local TAG = "MinidoracatQuestHorde"   -- the key 0.9.2 tagged horde corpses with
         local admin = T.player{ name = "admin", admin = true }
         local alice = T.player{ name = "alice" }
         cmd(alice, "hello")
         near(alice)
-        apply(Q, { spots = { SPOT }, waves = { wave(7) }, kinds = { vanilla = 100 }, corpses = { max = 3, afterMin = 10 } })
+        apply(Q, { spots = { SPOT }, waves = { wave(8) }, kinds = { vanilla = 100 }, corpses = { max = 3, afterMin = 10 } })
         local X, Y = SPOT.x, SPOT.y
         local function present(b)
             for _, x in ipairs(T.allBodies()) do if x == b then return true end end
             return false
         end
-        -- not the horde's, all near the spot: a player's corpse (the player's modData copied, another mod's data in
-        -- it), a vanilla zombie's, an empty one
+        local function dying()
+            local n = 0
+            for _ in pairs(H.dying) do n = n + 1 end
+            return n
+        end
+        local function listed(b)
+            for _, e in ipairs(root.hordes.corpses) do
+                if e.o == b.objId and e.t == b.deathTime and e.x == b.x and e.y == b.y and e.z == b.z then return true end
+            end
+            return false
+        end
+        local function entry(b, h) return { x = b.x, y = b.y, z = b.z, h = h or root.hordes.seq, o = b.objId, t = b.deathTime } end
+        -- not the horde's, all near the spot: a player's corpse (another mod's data in it), a vanilla zombie's, an
+        -- empty one
         local keep = { T.body{ x = X + 11, y = Y, z = 0, modData = { SomeMod = { hp = 3 } } } }
         T.zombie{ x = X + 2, y = Y }:Kill(alice)
         keep[2] = T.bodiesAt(X + 2, Y, 0)[1]
         keep[3] = T.body{ x = X + 3, y = Y, z = 0 }
-        T.check(keep[2] ~= nil and not keep[2]:hasModData(), "a vanilla zombie's corpse has no tag")
         adm(admin, "horde.now")
         local id = root.hordes.cur.id
         local zs = {}
         for z, t in pairs(H.live) do if t.horde == id then zs[#zs + 1] = z end end
         table.sort(zs, function(a, b) return a.oid < b.oid end)
-        T.check(#zs == 7, "7 spawned")
-        -- a horde zombie the engine handed out again before it died: no longer ours, no tag
+        T.check(#zs == 8, "8 spawned")
+        -- handed out again before it died, or stopped counting (virtualised: online id -1): no longer ours
         T.reuseZombie(zs[6])
         zs[6].x, zs[6].y = X + 4, Y
         zs[6]:Kill(alice)
         keep[4] = T.bodiesAt(X + 4, Y, 0)[1]
-        T.check(keep[4] ~= nil and not keep[4]:hasModData(), "a reused zombie's corpse has no tag")
-        -- one that stopped counting (virtualised: online id -1) before it died: no tag either
         zs[7]:removeFromWorld()
         zs[7].x, zs[7].y = X + 5, Y
         zs[7]:Kill(alice)
         keep[5] = T.bodiesAt(X + 5, Y, 0)[1]
-        T.check(keep[5] ~= nil and not keep[5]:hasModData(), "a horde zombie that stopped counting (online id -1): no tag")
-        -- the 5 horde zombies die in a row at X+11 .. X+15, the first on the player's corpse square
+        step(Q)
+        T.check(#root.hordes.corpses == 0 and dying() == 0, "a reused or a virtualised zombie's corpse: not listed")
+
+        -- handed out again before the next tick listed its corpse: the corpse holds its inventory and is listed at
+        -- the tick; the object's next life (a new inventory, not ours) is not
+        zs[8].x, zs[8].y = X + 16, Y
+        zs[8]:Kill(alice)
+        local rb = T.bodiesAt(X + 16, Y, 0)[1]
+        T.reuseZombie(zs[8])
+        T.check(dying() == 1 and #root.hordes.corpses == 0, "reused before the tick: its corpse still waits")
+        zs[8].x = X + 17
+        zs[8]:Kill(alice)
+        step(Q)
+        T.check(#root.hordes.corpses == 1 and listed(rb) and dying() == 0, "the tick lists it; its death after the reuse: not listed")
+        -- what OnZombieDead does for a horde zombie: H.corpseDied, then Kill sets the kill state
+        local function died(z)
+            H.corpseDied(z, { horde = id, onlineId = z.oid })
+            z.killDone = true
+        end
+        -- died with no corpse (out of the world in the fall) and handed out again: it keeps that inventory, the corpse of
+        -- its next life (not ours) is not listed
+        local gone = T.zombie{ x = X + 18, y = Y }
+        died(gone)
+        T.reuseZombie(gone)
+        gone:Kill(alice)
+        keep[#keep + 1] = T.bodiesAt(X + 18, Y, 0)[1]
+        step(Q)
+        T.check(#root.hordes.corpses == 1 and dying() == 0, "no corpse, then reused and killed: that corpse not listed")
+        -- out of the world with no corpse, no OnZombieCreate after: the engine's pool makes a corpse of the object, its
+        -- inventory with it (VirtualZombieManager.java:193-200, 229-236), 5 s on at the soonest (:138-150, 723-737): not
+        -- listed, whether a tick saw it out of the world or not (its kill state reset, :280)
+        local pool = T.zombie{ x = X + 19, y = Y }
+        died(pool)
+        pool:removeFromWorld()
+        step(Q)
+        T.check(dying() == 0, "out of the world with no corpse: no longer waited for")
+        keep[#keep + 1] = T.poolCorpse(pool, X + 19, Y + 1)
+        local pool2 = T.zombie{ x = X + 22, y = Y + 2 }
+        died(pool2)
+        pool2:removeFromWorld()
+        keep[#keep + 1] = T.poolCorpse(pool2, X + 22, Y + 2)
+        -- its corpse picked up for dragging: the zombie dragged gets the inventory, its drop (its death) a new corpse
+        -- with it; not listed (a dragged corpse stays), a tick between pick-up and drop or none
+        local dz = T.zombie{ x = X + 20, y = Y }
+        died(dz)
+        local drag = T.reanimate(dz:becomeCorpse())
+        step(Q)
+        drag.x = X + 21
+        keep[#keep + 1] = drag:becomeCorpse()
+        local dz3 = T.zombie{ x = X + 23, y = Y + 2 }
+        died(dz3)
+        local drag3 = T.reanimate(dz3:becomeCorpse())
+        drag3.x = X + 24
+        drag3:Kill(nil)
+        keep[#keep + 1] = T.bodiesAt(X + 24, Y + 2, 0)[1]
+        step(Q)
+        T.check(#root.hordes.corpses == 1 and dying() == 0 and #keep == 10,
+            "a corpse of the pool or of a drop with the inventory: not listed")
+
+        -- a player's corpse with the dying zombie's online id (players and zombies count apart) and a zombie's corpse
+        -- with it from before the death: neither is listed, only the corpse that got the inventory
+        local pc = T.body{ x = X + 12, y = Y, z = 0, charId = zs[2].oid }
+        local oldc = T.body{ x = X + 15, y = Y, z = 0, zombie = true, charId = zs[3].oid, deathTime = 99.5 }
         local hb = {}
-        for i = 1, 5 do
+        for i = 1, 2 do
             zs[i].x, zs[i].y = X + 10 + i, Y
             zs[i]:Kill(alice)
             local list = T.bodiesAt(X + 10 + i, Y, 0)
             hb[i] = list[#list]
+            T.check(dying() == 1 and not zs[i]:hasModData() and not hb[i]:hasModData(),
+                "a horde zombie's death: waiting for the next tick, no tag on the zombie or its corpse")
+            step(Q)
         end
-        T.check(hb[1] ~= keep[1] and hb[1]:getModData()[TAG] == id, "a horde zombie's corpse carries the horde id")
-        T.check(#root.hordes.corpses == 5 and root.hordes.corpses[1].x == X + 11 and root.hordes.corpses[1].h == id,
-            "5 listed, oldest first")
+        T.check(#root.hordes.corpses == 3 and listed(hb[1]) and listed(hb[2]) and not listed(pc),
+            "the next tick lists each corpse (ObjectID, death time, square), not the player's with that online id")
+        -- its corpse made later (after the fall), 2 squares on
+        T.lateCorpse = true
+        zs[3].x, zs[3].y = X + 13, Y
+        zs[3]:Kill(alice)
+        step(Q)
+        T.check(#root.hordes.corpses == 3 and dying() == 1, "killed, no corpse yet: waiting")
+        zs[3].x = X + 15
+        step(Q)
+        -- a wild zombie handed the same online id (16 bits, it comes round) dies on that square first
+        local twin = T.zombie{ oid = zs[3].oid, x = X + 15, y = Y }
+        twin:Kill(alice)
+        local tb = twin:becomeCorpse()   -- T.lateCorpse: Kill made none
+        keep[#keep + 1] = tb
+        hb[3] = zs[3]:becomeCorpse()
+        T.lateCorpse = nil
+        step(Q)
+        T.check(tb.x == hb[3].x and tb.charId == hb[3].charId and tb.deathTime == hb[3].deathTime,
+            "the wild one: same square, online id and death time")
+        T.check(listed(hb[3]) and not listed(oldc) and not listed(tb) and dying() == 0,
+            "made 2 squares on: listed where it lies; the older corpse and the wild one with its online id are not")
+        T.check(#T.removed == 1 and T.removed[1].body == rb and #root.hordes.corpses == 3, "over max 3 the oldest goes")
+        -- two on one square in one tick
+        for i = 4, 5 do
+            zs[i].x, zs[i].y = X + 14, Y
+            zs[i]:Kill(alice)
+        end
+        local two = T.bodiesAt(X + 14, Y, 0)
+        hb[4], hb[5] = two[1], two[2]
         step(Q)
         local e = lastLog(Q)
         T.check(root.hordes.cur == nil and e.state == "success", "the wave is cleared")
-        T.check(#T.removed == 2 and T.removed[1].body == hb[1] and T.removed[2].body == hb[2]
-            and T.removed[1].remote == false and T.removed[2].remote == false and #root.hordes.corpses == 3,
-            "over max 3 the 2 oldest go, sent to the clients (bRemote false)")
-        T.check(present(keep[1]) and #T.bodiesAt(X + 11, Y, 0) == 1, "the player's corpse on that square stays")
+        T.check(listed(hb[4]) and listed(hb[5]) and hb[4].objId ~= hb[5].objId,
+            "two dying on one square in one tick: two entries, each its own corpse")
+        T.check(#T.removed == 3 and T.removed[2].body == hb[1] and T.removed[3].body == hb[2]
+            and T.removed[2].remote == false and T.removed[3].remote == false and #root.hordes.corpses == 3,
+            "over max 3 the oldest go, sent to the clients (bRemote false)")
+        T.check(present(keep[1]) and present(pc) and present(oldc) and #T.bodiesAt(X + 11, Y, 0) == 1,
+            "the player's corpse on that square, the player's and the zombie's with the online id stay")
         local sw = root.hordes.sweeps[1]
         T.check(#root.hordes.sweeps == 1 and sw.h == id and sw.at == e.endedAt + 10 * MIN,
             "one sweep of the spot 10 min (afterMin) after the end")
 
-        -- a restart keeps the corpses (the world save), the list and the sweep
+        -- a restart keeps the corpses (the world save; not their online id), the list and the sweep
         Q = boot({ keepGmd = true, keepFiles = true })
         H, root = Q.Hordes, Q.Store.root()
         T.check(#root.hordes.corpses == 3 and #root.hordes.sweeps == 1 and present(hb[3]), "kept over a restart")
-        local newer = T.body{ x = X - 5, y = Y + 5, z = 0, modData = { [TAG] = id + 1 } }
-        local far = T.body{ x = X + 61, y = Y, z = 0, modData = { [TAG] = id } }
-        local unloaded = T.body{ x = X - 30, y = Y - 30, z = 0, modData = { [TAG] = id } }
-        for _ = 1, 3 do T.body{ x = X, y = Y, z = 0, modData = { [TAG] = id } } end
+        -- corpses carrying the 0.9.2 key with this horde's id, never listed: a player's (one on a listed corpse's
+        -- square), a reanimated zombie's, a wild zombie's that had it before it died
+        local unlisted = {
+            T.body{ x = X - 5, y = Y + 5, z = 0, modData = { [TAG] = id } },
+            T.body{ x = X + 14, y = Y, z = 0, modData = { [TAG] = id } },
+            T.body{ x = X, y = Y, z = 0, zombie = true, modData = { [TAG] = id } },
+        }
+        local wild = T.zombie{ x = X + 6, y = Y }
+        wild:getModData()[TAG] = id
+        wild:Kill(alice)
+        unlisted[4] = T.bodiesAt(X + 6, Y, 0)[1]
+        -- parked: one 61 tiles away (the oldest), one in the area, a newer horde's, one on a square not loaded
+        local pk = T.body{ x = X - 5, y = Y - 5, z = 0, zombie = true }
+        local newer = T.body{ x = X - 6, y = Y + 6, z = 0, zombie = true }
+        local far = T.body{ x = X + 61, y = Y, z = 0, zombie = true }
+        local unloaded = T.body{ x = X - 30, y = Y - 30, z = 0, zombie = true }
+        root.hordes.parked = { entry(far, id), entry(pk, id), entry(newer, id + 1), entry(unloaded, id) }
         T.now = sw.at - 1000
         step(Q)
-        T.check(#T.removed == 0, "nothing before the sweep is due")
+        T.check(#T.removed == 0 and #root.hordes.parked == 3 and root.hordes.parked[1].o == pk.objId and present(far),
+            "nothing before the sweep is due; over max 3 the oldest parked entry goes with no cut, its corpse stays")
         T.now = sw.at
         T.square = function() return nil end
         step(Q)
@@ -1751,29 +1870,31 @@ return function(T)
         end
         pass()
         local s = root.hordes.sweeps[1]
-        T.check(#T.removed == 6 and most == 2,
-            "the sweep removes the horde's 6 corpses left in the area, at most CORPSE_BATCH (2) a tick")
-        T.check(s ~= nil and s.tries == 1 and s.row == 0 and s.miss == 0 and s.at == T.now + H.SWEEP_RETRY_MS
-            and present(unloaded) and #root.hordes.corpses == 3,
-            "a square was not loaded: the whole area again a minute later, the list entries stay")
+        T.check(#T.removed == 4 and most == 2 and not present(hb[3]) and not present(hb[4]) and not present(hb[5])
+            and not present(pk), "the sweep removes the 3 listed and the parked one in the area, at most CORPSE_BATCH (2) a tick")
+        T.check(s ~= nil and s.tries == 1 and s.at == T.now + H.SWEEP_RETRY_MS and present(unloaded)
+            and #root.hordes.corpses == 0 and #root.hordes.parked == 2,
+            "an entry on a square not loaded: the pass again a minute later, the entry stays")
         T.square = nil
         T.now = s.at - 1000
         step(Q)
-        T.check(#T.removed == 6, "nothing before the next pass is due")
+        T.check(#T.removed == 4, "nothing before the next pass is due")
         T.now = s.at
         pass()
-        T.check(#root.hordes.sweeps == 0 and #T.removed == 7 and not present(unloaded),
+        T.check(#root.hordes.sweeps == 0 and #T.removed == 5 and not present(unloaded) and #root.hordes.parked == 1,
             "loaded now: the next pass takes the corpse it missed and ends the sweep")
-        T.check(#root.hordes.corpses == 0, "a whole pass: the list entries in the area go with it")
         local stay = present(newer) and present(far)
+        for _, b in ipairs(unlisted) do stay = stay and present(b) and b.modData[TAG] == id end
         for _, b in ipairs(keep) do stay = stay and present(b) end
-        T.check(stay, "kept: the player's, the vanilla zombie's, the empty, the reused and the virtualised zombies' "
-            .. "corpses, a newer horde's and one 61 tiles away")
+        T.check(stay, "kept: corpses carrying the key with the horde's id, never listed (a player's, a reanimated "
+            .. "zombie's, a wild zombie's), the player's, the vanilla zombie's, the empty, the reused, the virtualised, "
+            .. "the re-handed, the pool's, the dropped and the same-id zombies' corpses, a newer horde's and one 61 "
+            .. "tiles away")
 
         -- a part that never loads: given up after SWEEP_TRIES passes; its list entry stays for the oldest-first cut
-        local lost = T.body{ x = X - 30, y = Y - 30, z = 0, modData = { [TAG] = id } }
-        root.hordes.corpses = { { x = X - 30, y = Y - 30, z = 0, h = id } }
-        root.hordes.sweeps = { { x = X, y = Y, z = 0, h = id, at = T.now, row = 0 } }
+        local lost = T.body{ x = X - 30, y = Y - 30, z = 0, zombie = true }
+        root.hordes.corpses = { entry(lost, id) }
+        root.hordes.sweeps = { { x = X, y = Y, z = 0, h = id, at = T.now } }
         T.square = function(x, y) if x == X - 30 and y == Y - 30 then return nil end return "free" end
         H.SWEEP_TRIES = 1
         pass()
@@ -1785,22 +1906,96 @@ return function(T)
         T.square = nil
 
         -- a spot upstairs (z = 1): a loaded chunk has only the built squares there, the rest is nil but not "not
-        -- loaded" (its z = 0 square is there): one pass ends the sweep (review 2026-11-02, Claude R2)
-        local up = T.body{ x = X + 3, y = Y, z = 1, modData = { [TAG] = id } }
-        root.hordes.corpses = { { x = X + 3, y = Y, z = 1, h = id } }
-        root.hordes.sweeps = { { x = X, y = Y, z = 1, h = id, at = T.now, row = 0 } }
+        -- loaded" (its z = 0 square is there): no miss (review 2026-11-02, Claude R2)
+        local up = T.body{ x = X + 3, y = Y, z = 1, zombie = true }
+        root.hordes.corpses = { entry(up, id), { x = X + 5, y = Y, z = 1, h = id, o = 1, t = 100 } }
+        root.hordes.sweeps = { { x = X, y = Y, z = 1, h = id, at = T.now } }
         T.square = function(x, y, z)
             if z ~= 0 and not ((x == X or x == X + 3) and y == Y) then return nil end
             return "free"
         end
         pass()
         T.check(#root.hordes.sweeps == 0 and not present(up) and #root.hordes.corpses == 0,
-            "a spot at z 1: squares never built up there are no misses, one pass removes its corpse and ends the sweep")
+            "a spot at z 1: an entry on a square never built is no miss; one pass removes the corpse and ends the sweep")
         T.square = nil
 
-        -- off (max 0): nothing listed or swept, nothing removed
+        -- squares looked up: about 2 x CORPSE_BATCH a tick in all (each due spot, the z = 0 one under an entry upstairs
+        -- too); a spot not loaded ahead of the one swept
+        H.CORPSE_BATCH = 2
+        root.hordes.corpses = {}
+        for k = 1, 3 do root.hordes.corpses[k] = { x = X + k, y = Y + 2, z = 1, h = id, o = 5000 + k, t = 100 } end
+        root.hordes.sweeps = { { x = X + 200, y = Y, z = 1, h = id, at = T.now }, { x = X, y = Y, z = 1, h = id, at = T.now } }
+        local calls = 0
+        T.square = function(x, y)
+            calls = calls + 1
+            if x == X and y == Y then return "free" end
+        end
+        most = 0
+        for _ = 1, 4 do
+            calls = 0
+            step(Q)
+            most = math.max(most, calls)
+        end
+        T.check(most >= 4 and most <= 2 * H.CORPSE_BATCH + 1 and root.hordes.sweeps[2].tries == 1
+            and #root.hordes.corpses == 3, "at most 2 x CORPSE_BATCH (+1) squares a tick; the pass ends, all 3 missed")
+        -- entries not loaded ahead of a loaded one, more than a tick's looks: each looked up once a pass, so the pass
+        -- gets to the loaded one
+        H.CORPSE_BATCH = 1
+        local behind = T.body{ x = X + 3, y = Y + 3, z = 0, zombie = true }
+        root.hordes.corpses = { { x = X + 1, y = Y + 3, z = 0, h = id, o = 6001, t = 100 },
+            { x = X + 2, y = Y + 3, z = 0, h = id, o = 6002, t = 100 }, entry(behind, id) }
+        root.hordes.sweeps = { { x = X, y = Y, z = 0, h = id, at = T.now } }
+        T.square = function(x, y) if y == Y + 3 and x < X + 3 then return nil end return "free" end
+        pass()
+        T.check(not present(behind) and root.hordes.sweeps[1].tries == 1 and #root.hordes.corpses == 2,
+            "entries not loaded ahead: the pass goes past them to the loaded one, then again a minute later")
+        T.square = nil
+        root.hordes.corpses, root.hordes.sweeps = {}, {}
+
+        -- the cut: a corpse whose ObjectID or death time is not its entry's stays, the entry goes; an entry on a square
+        -- not loaded is parked (not counted in max, the oldest parked go over max) for the sweep of its spot
         H.CORPSE_BATCH = 100
+        apply(Q, { corpses = { max = 1, afterMin = 10 } })
+        local other = T.body{ x = X + 20, y = Y, z = 0, zombie = true }
+        local redated = T.body{ x = X + 21, y = Y, z = 0, zombie = true }
+        local away = T.body{ x = X - 40, y = Y, z = 0, zombie = true }
+        local last = T.body{ x = X + 22, y = Y, z = 0, zombie = true }
+        local bad, bad2 = entry(other, id), entry(redated, id)
+        bad.o, bad2.t = other.objId + 1000, redated.deathTime + 1
+        root.hordes.corpses = { bad, bad2, entry(away, id), entry(last, id) }
+        local n0 = #T.removed
+        T.square = function(x) if x == X - 40 then return nil end return "free" end
+        step(Q)
+        T.check(#T.removed == n0 and present(other) and present(redated) and #root.hordes.corpses == 1
+            and root.hordes.corpses[1].o == last.objId,
+            "another ObjectID or death time on the entry's square: not removed, the entry dropped")
+        T.check(#root.hordes.parked == 1 and root.hordes.parked[1].o == away.objId and present(away),
+            "not loaded at the cut: parked, the oldest parked dropped over max 1")
+        T.square = nil
+        root.hordes.sweeps = { { x = X, y = Y, z = 0, h = id, at = T.now } }
+        pass()
+        T.check(not present(away) and not present(last) and #root.hordes.parked == 0 and #root.hordes.corpses == 0
+            and #root.hordes.sweeps == 0, "the sweep of the spot takes the parked entry's corpse too")
+
+        -- entries from before 0.9.3 (no ObjectID): dropped as the store loads, wherever they are in the list; their
+        -- tagged corpses stay
+        local legacy = T.body{ x = X + 1, y = Y + 1, z = 0, zombie = true, modData = { [TAG] = id } }
+        local fresh = T.body{ x = X + 2, y = Y + 1, z = 0, zombie = true }
+        root.hordes.corpses = { entry(fresh, id), { x = X + 1, y = Y + 1, z = 0, h = id } }
+        root.hordes.parked = nil
+        Q = boot({ keepGmd = true, keepFiles = true })
+        H, root = Q.Hordes, Q.Store.root()
+        T.check(#root.hordes.corpses == 1 and root.hordes.corpses[1].o == fresh.objId and type(root.hordes.parked) == "table",
+            "an old entry dropped at boot, a new one kept, parked made")
+        root.hordes.sweeps = { { x = X, y = Y, z = 0, h = id, at = T.now } }
+        pass()
+        T.check(present(legacy) and not present(fresh), "the old entry's tagged corpse stays")
+
+        -- off (max 0): nothing listed, parked, dying or swept, nothing removed
         local before = #T.removed
+        root.hordes.parked = { entry(newer, id + 1) }
+        local dz2 = T.zombie{}
+        H.corpseDied(dz2, { horde = id, onlineId = dz2.oid })
         apply(Q, { corpses = { max = 0, afterMin = 10 } })
         admin, alice = T.player{ name = "admin", admin = true }, T.player{ name = "alice" }
         cmd(alice, "hello")
@@ -1808,8 +2003,61 @@ return function(T)
         adm(admin, "horde.now")
         killAlive(Q, root.hordes.cur.id, alice)
         step(Q)
-        T.check(root.hordes.cur == nil and #root.hordes.corpses == 0 and #root.hordes.sweeps == 0
-            and #T.removed == before, "max 0: no list, no sweep, nothing removed")
+        T.check(root.hordes.cur == nil and #root.hordes.corpses == 0 and #root.hordes.parked == 0
+            and #root.hordes.sweeps == 0 and next(H.dying) == nil and #T.removed == before,
+            "max 0: no list, no parked, no dying, no sweep, nothing removed")
+    end)
+
+    -- single player has no online ids either way: the corpse is told by the inventory it got, as on the server
+    section("corpses, single player: no tag, two on one square, other corpses not listed, a late last corpse", function()
+        local Q = boot({ sp = true })
+        local H, root = Q.Hordes, Q.Store.root()
+        local TAG = "MinidoracatQuestHorde"
+        local solo = T.player{ name = "solo" }
+        cmd(solo, "hello")
+        apply(Q, { spots = { SPOT }, waves = { wave(3) }, kinds = { vanilla = 100 }, corpses = { max = 10, afterMin = 0 } })
+        near(solo)
+        adm(solo, "horde.now")
+        local id = root.hordes.cur.id
+        local zs = {}
+        for z, t in pairs(H.live) do if t.horde == id then zs[#zs + 1] = z end end
+        T.check(#zs == 3, "3 spawned")
+        local X, Y = SPOT.x + 1, SPOT.y
+        -- on the square two of them die on: a corpse carrying the key with this horde's id from before, one with the
+        -- last horde's; a wild zombie dies there in the same tick
+        local older = T.body{ x = X, y = Y, z = 0, zombie = true, modData = { [TAG] = id }, deathTime = 99 }
+        local prev = T.body{ x = X, y = Y, z = 0, zombie = true, modData = { [TAG] = id - 1 } }
+        local wild = T.zombie{ x = X, y = Y, cell = true }
+        for i = 1, 2 do
+            zs[i].x, zs[i].y = X, Y
+            zs[i]:Kill(solo)
+        end
+        wild:Kill(solo)
+        local list = T.bodiesAt(X, Y, 0)
+        local hb1, hb2, wb = list[3], list[4], list[5]
+        T.check(not zs[1]:hasModData() and not hb1:hasModData(), "no tag on the dying horde zombie or its corpse")
+        step(Q)
+        local c = root.hordes.corpses
+        local mine = { [hb1.objId] = true, [hb2.objId] = true }
+        T.check(#c == 2 and mine[c[1].o] and mine[c[2].o] and c[1].o ~= c[2].o,
+            "two dying on one square: two entries, each its own corpse; the ones carrying the key and the wild one's not")
+        -- the last one's corpse made after the end (afterMin 0): the sweep goes again for it
+        zs[3].x, zs[3].y = SPOT.x - 3, SPOT.y
+        T.lateCorpse = true
+        zs[3]:Kill(solo)
+        step(Q)
+        T.lateCorpse = nil
+        local s = root.hordes.sweeps[1]
+        T.check(root.hordes.cur == nil and s ~= nil and s.tries == 1 and #T.removed == 2 and #root.hordes.corpses == 0,
+            "the end, the last corpse not made yet: the sweep removes the 2 listed and goes again later")
+        zs[3]:becomeCorpse()
+        step(Q)
+        T.check(#root.hordes.corpses == 1 and #T.removed == 2, "made: listed")
+        T.now = s.at
+        step(Q)
+        local left = T.bodiesAt(X, Y, 0)
+        T.check(#root.hordes.sweeps == 0 and #root.hordes.corpses == 0 and #T.removed == 3 and #left == 3
+            and left[1] == older and left[2] == prev and left[3] == wb, "the next pass removes it and ends the sweep; the others stay")
     end)
 
     -- plan quest-corpse-highlight-1102 (owner 2026-11-02): a death at a spawned horde marks the player's own corpse
@@ -1886,19 +2134,37 @@ return function(T)
         T.check(m.state == "zbody" and m.x == SPOT.x + 20 and m.y == SPOT.y - 4 and last(bob).mark.state == "zbody",
             "the walker killed elsewhere: 'zbody' at its square, sent")
         local zb = T.bodiesAt(SPOT.x + 20, SPOT.y - 4, 0)[1]
-        T.check(zb ~= nil and zb.modData[KEY] == m.key and zb.modData[H.CORPSE_TAG] == nil,
+        T.check(zb ~= nil and zb.modData[KEY] == m.key and zb.modData.MinidoracatQuestHorde == nil,
             "its corpse carries the mark, not the horde tag")
         step(Q)
         T.check(m.oid == zb.objId and last(bob).mark.oid == zb.objId, "the zombie's corpse ObjectID read and sent")
+        -- from then on the ObjectID alone: the key taken off that corpse, or a copy on a corpse beside it, changes nothing
+        zb.modData[KEY] = nil
+        local copy = T.body{ x = zb.x + 1, y = zb.y, z = 0, modData = { [KEY] = m.key } }
+        T.clearOutbox()
+        step(Q)
+        T.check(mk("bob") ~= nil and m.oid == zb.objId and m.x == zb.x and #marks(bob) == 0,
+            "the key off its corpse, a copy beside it: the mark stays on its corpse")
+        -- its ObjectID handed to another corpse a square before it (16 bits, they come round): the death time tells
+        T.body{ x = zb.x - 1, y = zb.y, z = 0, oid = zb.objId, deathTime = zb.deathTime + 1 }
+        step(Q)
+        T.check(m.oid == zb.objId and m.x == zb.x, "another corpse with its ObjectID, its death time not the mark's: not taken")
+        -- a mark from 0.9.2 (its ObjectID, no death time): the ObjectID and the key both, then its death time is read
+        zb.modData[KEY] = m.key
+        m.dt = nil
+        step(Q)
+        T.check(m.oid == zb.objId and m.x == zb.x and m.dt == string.format("%.6f", zb.deathTime),
+            "a mark with no death time: the corpse with its ObjectID and its key, not one with its ObjectID alone")
 
         -- the horde's corpse cut and sweep leave the marked corpses alone
         killAlive(Q, root.hordes.cur.id, alice)
-        for _ = 1, 30 do   -- SWEEP_ROWS rows a tick over the 121 rows
+        for _ = 1, 30 do   -- the cut, then the sweep (afterMin 0)
             T.advance(1000)
             step(Q)
         end
         T.check(root.hordes.cur == nil and #T.removed > 0 and #root.hordes.sweeps == 0, "the horde over, its corpses swept")
-        T.check(present(zb) and present(b1) and mk("bob") ~= nil, "the marked corpse and bob's first corpse stay")
+        T.check(present(zb) and present(b1) and present(copy) and mk("bob") ~= nil,
+            "the marked corpse, bob's first corpse and the copy stay")
 
         -- hello sends it again (a respawn, a relogin); others get none
         T.clearOutbox()
@@ -1965,7 +2231,9 @@ return function(T)
 
         revive(bob)
         near(bob, 6)
+        T.worldAge = 1234.5677490234375   -- a float death time: marks.json keeps 6 decimals
         local b3 = T.die(bob)
+        T.worldAge = nil
         step(Q)
         local key, path = H.markOf("12345").key, Q.Store.path(H.MARKS_FILE)
         T.check(root.marks == nil and not string.find(encoded(Q, root), key, 1, true) and T.files[path] ~= nil
@@ -1975,6 +2243,8 @@ return function(T)
         local back = Q.Hordes.markOf("12345")
         T.check(back ~= nil and back.key == key and back.oid == b3.objId and back.state == "body",
             "a restart reads it back (an all-digit user name too)")
+        step(Q)
+        T.check(Q.Hordes.markOf("12345") == back and back.oid == b3.objId, "after the restart its corpse is found again")
         T.failWrites = true
         T.advance(1000)
         bob = T.player{ name = "12345" }

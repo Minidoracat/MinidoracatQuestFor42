@@ -65,7 +65,19 @@ local function fillRoot(r, t)
     ensure(h, "roll", {})
     ensure(h, "perDay", {})
     ensure(h, "log", {})
-    ensure(h, "corpses", {})                 -- tagged horde corpses, oldest first (Hordes.corpseTick)
+    ensure(h, "corpses", {})                 -- listed horde corpses { x, y, z, h, o, t }, oldest first (Hordes.corpseTick)
+    ensure(h, "parked", {})                  -- listed corpses the cut met unloaded, left to a sweep (Hordes.corpseTick)
+    -- entries from before 42.22.2-0.9.3 have no ObjectID (o) or death time (t): their corpses are no longer removed
+    for _, e in ipairs(h.corpses) do
+        if type(e) ~= "table" or e.o == nil or e.t == nil then
+            local kept = {}
+            for _, f in ipairs(h.corpses) do
+                if type(f) == "table" and f.o ~= nil and f.t ~= nil then kept[#kept + 1] = f end
+            end
+            h.corpses = kept
+            break
+        end
+    end
     ensure(h, "sweeps", {})                  -- one pending corpse sweep per spot (Hordes.sweepAdd)
     -- results from before 2026-10-27 had one wave, a pool of perZombie x spawned whatever the result, pay only on a
     -- win and "each" paying that pool to everyone: one wave, cleared on a win, pool = what was actually paid

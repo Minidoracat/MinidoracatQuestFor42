@@ -21,8 +21,9 @@
 -- (a restart, or a crash back to the last save) carries a horde on: an active wave waits again with what was left,
 -- and on a dedicated server that horde starts no wave for hordes.resumeMin (H.boot, H.hold; plan
 -- quest-horde-restart-corpses-1101). A horde planned after the boot keeps its own lead.
--- Corpses (hordes.corpses): a horde zombie is tagged as it dies and its corpse copies the tag; over max the oldest
--- go, afterMin after the end a sweep of the spot removes the rest (H.corpseTick). Untagged corpses are never removed.
+-- Corpses (hordes.corpses): the server lists a horde zombie's corpse as it sees it made (the corpse that got the
+-- zombie's inventory: its square, ObjectID and death time); over max the oldest go, afterMin after the end a sweep of
+-- the spot removes the listed rest (H.corpseTick). Corpses not listed are never removed.
 -- Kinds: built-in vanilla and runner (z:doSprinter() at spawn, IsoZombie.java:5563; never doZombieSpeed(1), which
 -- rolls); other mods add "<modId>:<id>" kinds through v1.registerHordeKind. Quest owns timing, counting, clearing.
 -- Manual starts (horde.now, design r12 and plan-presets-1028) play a preset (default "default"), announce lead minutes
@@ -89,17 +90,19 @@ H.REMIND_MS = 2 * MIN     -- the personal reminder to players near the spot come
 H.HP_MAX = 30             -- spawn health cap: the zombie packet sends health x 1000 as a short, so above 32.767 it
                           -- wraps negative on the clients (42.21.0 NetworkZombieAI.java:169, NetworkZombiePacker.java:243)
 H.MAX_PER_MOD, H.MAX_PACK = 8, 32
-H.CORPSE_TAG = "MinidoracatQuestHorde"   -- modData key a horde zombie gets as it dies (its IsoDeadBody copies it)
-H.CORPSE_BATCH = 100      -- tagged corpses removed per tick at most: one burst of 2,750 held a client frame 461 ms
-                          -- (quest-cperf-main-1101a)
-H.SWEEP_R, H.SWEEP_ROWS = 60, 6   -- a sweep reads the (2 x SWEEP_R + 1)^2 squares around the spot, rows per tick
+H.CORPSE_BATCH = 100      -- listed corpses removed per tick at most: one burst of 2,750 held a client frame 461 ms
+                          -- (quest-cperf-main-1101a); squares looked up per tick: about twice this
+H.SWEEP_R = 60            -- a sweep removes the listed corpses up to this many tiles (each axis) from the spot
 H.SWEEPS = 32             -- pending sweeps kept (one per spot)
-H.SWEEP_RETRY_MS, H.SWEEP_TRIES = MIN, 30   -- a pass that met squares not loaded goes again this much later, this
-                          -- many times at most
+H.SWEEP_RETRY_MS, H.SWEEP_TRIES = MIN, 30   -- a pass that met listed corpses on squares not loaded goes again this
+                          -- much later, this many times at most
 H.SEQ_FILES = { "horde-seq-1.txt", "horde-seq-2.txt" }   -- the highest horde id, the two files in turn: Global
                           -- ModData goes back with a crash, these files do not
 H.kinds = H.kinds or {}   -- id -> { id, nameKey, spawn = fn(x, y, z, n) -> ArrayList | Lua array, modId? }
 H.live = H.live or {}     -- IsoZombie -> { horde, onlineId, kind }; memory only
+H.dying = H.dying or {}   -- inventory (ItemContainer) of a dead horde zombie -> { h, z, onlineId }: corpse not listed
+                          -- yet; memory only
+H.passSeen = H.passSeen or {}   -- sweep -> { [entry] = true }: entries its current pass found not loaded; memory only
 H.lastTick = H.lastTick or 0
 H.lureAt = H.lureAt or 0  -- next lure sound (ms); memory only
 H.spawnErr = H.spawnErr or {}   -- kind id -> the horde id its spawn error was logged for; memory only
@@ -990,7 +993,7 @@ end
 -- wave waits again with what was left (alive at the save + not spawned); its kills stay in waveGot until it clears.
 function H.boot(now)
     H.booted = true
-    H.live = {}
+    H.live, H.dying, H.passSeen = {}, {}, {}
     local cur = hordes().cur
     if cur == nil then return end
     if cur.waves == nil then upgrade(cur) end
@@ -1164,24 +1167,31 @@ function H.tick(now)
     H.markTick(now)
 end
 
--- OnZombieCreate (VirtualZombieManager.java:203, its only trigger): the engine hands out a zombie, maybe an object that
+-- OnZombieCreate (VirtualZombieManager.java:202, its only trigger): the engine hands out a zombie, maybe an object that
 -- left the world and is reused (:78-99, :272). It is no longer ours; spawnAt lists a new horde zombie after this event
 -- (single player has no online id to tell the two apart, see same).
 function H.onZombieCreate(z)
-    if z ~= nil then H.live[z] = nil end
+    if z == nil then return end
+    H.live[z] = nil
+    -- out of the world with no corpse and handed out again: the object keeps its inventory (resetForReuse,
+    -- IsoZombie.java:4357-4476), so a corpse it makes later is not a horde zombie's
+    H.dying[z:getInventory()] = nil
 end
 
 function H.onZombieDead(z)
     if z ~= nil then H.markZombieDead(z) end
     local t = z ~= nil and H.live[z] or nil
-    if t == nil then return end   -- not ours, or the second event of a burning death
+    if t == nil then
+        -- dropping a dragged corpse kills the zombie dragging it, which holds the corpse's inventory (IsoDeadBody.java:1979,
+        -- ZombieOnGroundState.java:85): a dead horde zombie's corpse dragged before H.corpseTick listed it is not listed
+        local inv = z ~= nil and z:getInventory() or nil
+        local d = inv ~= nil and H.dying[inv] or nil
+        if d ~= nil and d.z ~= z then H.dying[inv] = nil end
+        return   -- not ours, or the second event of a burning death
+    end
     H.live[z] = nil
     if not same(z, t) then return end   -- a reused object: no longer the one Quest spawned
-    -- The same die() copies the zombie's modData into its IsoDeadBody right after this event (becomeCorpse,
-    -- IsoDeadBody.java:384); the tag stays through a save, a drag and a pick-up, and a reused zombie object loses it
-    -- (IsoZombie.java:4470-4471). Only zombies Quest spawned are tagged: a player's corpse never is.
-    z:getModData()[H.CORPSE_TAG] = t.horde
-    H.corpseAdd(t.horde, z:getX(), z:getY(), z:getZ())
+    H.corpseDied(z, t)   -- its corpse is listed once made (H.corpseTick)
     local cur = hordes().cur
     if cur == nil or cur.id ~= t.horde or cur.state ~= "active" then return end
     cur.killed, cur.totalKilled = cur.killed + 1, cur.totalKilled + 1
@@ -1232,12 +1242,13 @@ function H.onDeath(c)
 end
 
 -- ---------- player corpse marks (marks.json; plan quest-corpse-highlight-1102) ----------
--- marks()[user] = { key, at, t, state, x, y, z, oid }: the player's own corpse after a death at a spawned horde, seen
--- by that player only (sent with Net.toUser at each change and at hello). The key goes into the dying player's modData
--- before die() builds the corpse, which copies it (IsoDeadBody.java:384); a reanimated corpse hands it to its zombie
--- (:1989), whose corpse copies it again. state: "body" / "zbody" (a corpse; oid its ObjectID once read, the client
--- finds it by that: it has no modData of a corpse made where its area was loaded, quest-hrs-1102i) or "walker" (the
--- reanimated zombie, last known square); t = when the state began. A mark goes after MARK_MS or once its corpse is gone.
+-- marks()[user] = { key, at, t, state, x, y, z, oid, dt }: the player's own corpse after a death at a spawned horde,
+-- seen by that player only (sent with Net.toUser at each change and at hello). The key goes into the dying player's
+-- modData before die() builds the corpse, which copies it (IsoDeadBody.java:386); a reanimated corpse hands it to its
+-- zombie (:1989), whose corpse copies it again. state: "body" / "zbody" (a corpse; oid its ObjectID and dt its death
+-- time once read, and from then on the server finds it by those and the client by the ObjectID alone: the client has no
+-- modData of a corpse made where its area was loaded, quest-hrs-1102i) or "walker" (the reanimated zombie, last known
+-- square); t = when the state began. A mark goes after MARK_MS or once its corpse is gone.
 -- The marks live in a private file, not in Global ModData: any logged-in client may ask the server for a whole Global
 -- ModData table (GlobalModDataRequestPacket.java:15, GlobalModData.java:171-191) and a mark is the owner's alone.
 H.MARK_MS = DAY
@@ -1301,7 +1312,7 @@ function H.markZombieDead(z)
     if key == nil then return end
     for user, m in pairs(marks()) do
         if m.key == key then
-            m.state, m.oid, m.t = "zbody", nil, getTimestampMs()
+            m.state, m.oid, m.dt, m.t = "zbody", nil, nil, getTimestampMs()
             m.x, m.y, m.z = math.floor(z:getX()), math.floor(z:getY()), math.floor(z:getZ())
             changed(user)
             return
@@ -1319,12 +1330,27 @@ local function keyIn(list, cls, key)
     end
 end
 
--- Each H.tick: a mark past MARK_MS goes. A corpse mark whose square is loaded looks for its corpse within 1 square:
--- found, the mark follows its ObjectID and square; gone with a living zombie carrying the key in the cell, it
--- reanimated ("walker"); else the mark goes, unless its corpse was never seen and MARK_WAIT_MS has not passed since
--- the death. A walker waits for H.markZombieDead.
+-- the corpse of mark m in list (a Java list), nil when none: by its ObjectID and death time once read (an ObjectID
+-- alone comes round again), else by the key; a mark from 0.9.2 has no death time and needs the ObjectID and the key.
+-- The death time is kept as text: marks.json writes 6 decimals.
+local function markBody(list, m)
+    if m.oid == nil then return keyIn(list, "IsoDeadBody", m.key) end
+    for i = 0, (list ~= nil and list:size() or 0) - 1 do
+        local o = list:get(i)
+        if instanceof(o, "IsoDeadBody") and o:getObjectIDAsLong() == m.oid then
+            if m.dt ~= nil then
+                if string.format("%.6f", o:getDeathTime()) == m.dt then return o end
+            elseif o:hasModData() and o:getModData()[C.MARK_KEY] == m.key then return o end
+        end
+    end
+end
+
+-- Each H.tick: a mark past MARK_MS goes. A corpse mark whose square is loaded looks for its corpse within 1 square
+-- (markBody): found, the mark follows its ObjectID and square; gone with a living zombie carrying the key in the
+-- cell, it reanimated ("walker"); else the mark goes, unless its corpse was never seen and MARK_WAIT_MS has not passed
+-- since the death. A walker waits for H.markZombieDead.
 -- ponytail: a walker's square is the one where it got up; the server learns its new one only at its death. A dragged
--- corpse (reanimateZombieForGrapple) is a walker too until its drop calls OnZombieDead, if it does (not checked)
+-- corpse (reanimateZombieForGrapple) is a walker too until its drop kills the dragging zombie (ZombieOnGroundState.java:85)
 function H.markTick(now)
     local cell, gone = getCell(), {}
     for user, m in pairs(marks()) do
@@ -1335,17 +1361,17 @@ function H.markTick(now)
             for dx = -1, 1 do
                 for dy = -1, 1 do
                     local sq = b == nil and cell:getGridSquare(m.x + dx, m.y + dy, m.z) or nil
-                    if sq ~= nil then b = keyIn(sq:getStaticMovingObjects(), "IsoDeadBody", m.key) end
+                    if sq ~= nil then b = markBody(sq:getStaticMovingObjects(), m) end
                 end
             end
             if b ~= nil then
                 local oid, x, y = b:getObjectIDAsLong(), math.floor(b:getX()), math.floor(b:getY())
-                if oid ~= m.oid or x ~= m.x or y ~= m.y then
-                    m.oid, m.x, m.y = oid, x, y
+                if oid ~= m.oid or x ~= m.x or y ~= m.y or m.dt == nil then
+                    m.oid, m.dt, m.x, m.y = oid, string.format("%.6f", b:getDeathTime()), x, y
                     changed(user)
                 end
             elseif keyIn(cell:getZombieList(), "IsoZombie", m.key) ~= nil then
-                m.state, m.oid, m.t = "walker", nil, now
+                m.state, m.oid, m.dt, m.t = "walker", nil, nil, now
                 changed(user)
             elseif m.oid ~= nil or now - m.t >= H.MARK_WAIT_MS then
                 gone[#gone + 1] = user
@@ -1365,123 +1391,184 @@ local function corpsesOn()
     return type(c) == "table" and (tonumber(c.max) or 0) > 0, c
 end
 
--- a horde zombie died at x, y, z: its corpse joins root.hordes.corpses (oldest first) while clearing is on
-function H.corpseAdd(id, x, y, z)
-    if not corpsesOn() then return end
-    local list = hordes().corpses
-    list[#list + 1] = { x = math.floor(x), y = math.floor(y), z = math.floor(z), h = id }
+-- A horde zombie died while clearing is on: die() hands its inventory to the corpse it makes, in the same call or
+-- after the fall (IsoDeadBody.java:328; IsoObject.java:1919-1922 points the container at the corpse), and gives the
+-- zombie a new one (:334). H.corpseTick lists that corpse.
+function H.corpseDied(z, t)
+    if corpsesOn() then H.dying[z:getInventory()] = { h = t.horde, z = z, onlineId = t.onlineId } end
 end
 
--- Removes at most budget corpses of sq whose H.CORPSE_TAG is a horde id from lo to hi; returns how many.
--- getDeadBodys is a copy (IsoGridSquare.java:3044), so removing while walking it is safe. removeCorpse(body, false) on
--- the server sends RemoveCorpseFromMap to the clients near (IsoGridSquare.java:3010-3032); removeFromWorld does not.
--- The corpse's items go with it, as with the sandbox corpse removal.
-function H.removeTagged(sq, lo, hi, budget)
-    local smo = sq:getStaticMovingObjects()
-    if smo == nil or smo:size() == 0 then return 0 end
-    local n = 0
-    each(sq:getDeadBodys(), function(b)
-        if n < budget and b:hasModData() then
-            local tag = tonumber(b:getModData()[H.CORPSE_TAG])
-            if tag ~= nil and tag >= lo and tag <= hi then
-                sq:removeCorpse(b, false)
-                n = n + 1
-            end
+-- Dead horde zombie d (H.dying[inv]) at a tick: true once settled, false while it lies in the world with no corpse
+-- yet. Its corpse is the one holding inv: listed in root.hordes.corpses with its square, ObjectID and death time
+-- (H.removeListed). Not listed: gone from the world with inv on no corpse (out with no corpse, or the corpse picked up
+-- for dragging since the last tick, which hands inv on: IsoDeadBody.java:1979), and a corpse made from the object once
+-- the engine reused it (that resets its kill state, VirtualZombieManager.java:280; a corpse made there, :193-200,
+-- 229-236, fires no OnZombieCreate).
+local function corpseSeen(inv, d)
+    local b = inv:getParent()
+    if b == nil or not instanceof(b, "IsoDeadBody") then return not same(d.z, d) end
+    local sq = b:getSquare()
+    if sq ~= nil and d.z:isOnKillDone() then
+        local listed = hordes().corpses
+        listed[#listed + 1] = { x = sq:getX(), y = sq:getY(), z = sq:getZ(), h = d.h, o = b:getObjectIDAsLong(),
+            t = b:getDeathTime() }
+    end
+    return true
+end
+
+-- Removes the corpse of list entry e from sq: the one with its ObjectID and death time (an ObjectID alone comes round
+-- again, 16 bits, ObjectIDManager.java:104-125); 1 when it was there, else 0. removeCorpse(body, false) on the server
+-- sends RemoveCorpseFromMap to the clients near (IsoGridSquare.java:3010-3032); removeFromWorld does not. The
+-- corpse's items go with it, as with the sandbox corpse removal.
+function H.removeListed(sq, e)
+    local list = sq:getStaticMovingObjects()
+    for i = 0, (list ~= nil and list:size() or 0) - 1 do
+        local b = list:get(i)
+        if instanceof(b, "IsoDeadBody") and b:getObjectIDAsLong() == e.o and b:getDeathTime() == e.t then
+            sq:removeCorpse(b, false)
+            return 1
         end
-    end)
-    return n
+    end
+    return 0
+end
+
+-- The square of list entry e and the looks left after looking it up; away is true when the square is not loaded. A
+-- nil square off z = 0 is not loaded, or never built (no corpse there): a loaded chunk has every z = 0 square
+-- (IsoChunk.java:2404-2406) but above or below only the built ones, so that takes a second look.
+local function lookUp(cell, e, looks)
+    local sq = cell:getGridSquare(e.x, e.y, e.z)
+    if sq ~= nil or e.z == 0 then return sq, sq == nil, looks - 1 end
+    return nil, cell:getGridSquare(e.x, e.y, 0) == nil, looks - 2
 end
 
 -- the end of a spawned horde: one sweep of its spot afterMin later, replacing an earlier one at the same spot. It
--- removes the corpses of this horde and older ones, not those of a newer horde started there meanwhile.
+-- removes the listed corpses of this horde and older ones, not those of a newer horde started there meanwhile.
 function H.sweepAdd(cur, now)
     local on, c = corpsesOn()
     if not on then return end
     local sweeps = hordes().sweeps
     for i = #sweeps, 1, -1 do
         local s = sweeps[i]
-        if s.x == cur.x and s.y == cur.y and s.z == cur.z then table.remove(sweeps, i) end
+        if s.x == cur.x and s.y == cur.y and s.z == cur.z then
+            H.passSeen[s] = nil
+            table.remove(sweeps, i)
+        end
     end
-    sweeps[#sweeps + 1] = { x = cur.x, y = cur.y, z = cur.z, h = cur.id, at = now + (tonumber(c.afterMin) or 0) * MIN,
-        row = 0 }
-    while #sweeps > H.SWEEPS do table.remove(sweeps, 1) end
+    sweeps[#sweeps + 1] = { x = cur.x, y = cur.y, z = cur.z, h = cur.id, at = now + (tonumber(c.afterMin) or 0) * MIN }
+    while #sweeps > H.SWEEPS do H.passSeen[table.remove(sweeps, 1)] = nil end
 end
 
--- SWEEP_ROWS rows of s's area while budget lasts (s.row, s.col say where it stopped); returns the budget left and
--- whether the pass is over. A square not loaded adds to s.miss: H.corpseTick sends the pass again. A loaded chunk
--- has every z = 0 square (IsoChunk.java:2404-2406) but above or below only the built ones, so off z = 0 a missing
--- square counts only when its z = 0 one is missing too.
-local function sweepStep(s, budget, cell)
-    local R = H.SWEEP_R
-    for _ = 1, H.SWEEP_ROWS do
-        local y = s.y - R + s.row
-        for x = s.col or (s.x - R), s.x + R do
-            local sq = cell:getGridSquare(x, y, s.z)
-            if sq == nil then
-                if s.z == 0 or cell:getGridSquare(x, y, 0) == nil then s.miss = (s.miss or 0) + 1 end
-            else budget = budget - H.removeTagged(sq, 1, s.h, budget) end
-            if budget <= 0 then
-                s.col = x   -- this square again next tick: it may hold more
-                return budget, false
+-- One walk of list (corpses or parked) for sweep s: its entries of horde s.h or older within SWEEP_R of the spot go,
+-- their corpses removed while budget lasts and squares looked up while looks last. An entry this pass found not
+-- loaded (seen) is not looked up again before the next pass. Returns the entries kept, the budget and looks left,
+-- how many stayed because their square is not loaded, and whether some stayed for want of budget or looks.
+local function sweepList(list, s, budget, looks, cell, seen)
+    local keep, miss, left, R = {}, 0, false, H.SWEEP_R
+    for _, e in ipairs(list) do
+        if e.h > s.h or e.z ~= s.z or math.abs(e.x - s.x) > R or math.abs(e.y - s.y) > R then
+            keep[#keep + 1] = e
+        elseif seen[e] then
+            keep[#keep + 1] = e
+            miss = miss + 1
+        elseif budget <= 0 or looks <= 0 then
+            keep[#keep + 1] = e
+            left = true
+        else
+            local sq, away
+            sq, away, looks = lookUp(cell, e, looks)
+            if sq ~= nil then
+                budget = budget - H.removeListed(sq, e)
+            elseif away then
+                keep[#keep + 1] = e
+                miss = miss + 1
+                seen[e] = true
             end
         end
-        s.col, s.row = nil, s.row + 1
-        if s.row > 2 * R then return budget, true end
     end
-    return budget, false
+    return keep, budget, looks, miss, left
 end
 
--- Each tick: the oldest corpses over max, then the first due sweep whose spot is loaded (a player near); at most
--- CORPSE_BATCH removals in all. A list entry whose corpse is gone (dragged away, not loaded) is just dropped; the
--- sweep finds a dragged one if it stayed near the spot. Off (max 0): nothing is kept or pending.
+-- a dead zombie of horde hid or older whose corpse is not listed yet (H.dying)
+local function dyingUpTo(hid)
+    for _, d in pairs(H.dying) do
+        if d.h <= hid then return true end
+    end
+    return false
+end
+
+-- Each tick: the corpses made of dead horde zombies get listed, then the oldest entries over max go, then the first
+-- due sweep whose spot is loaded (a player near) walks the list and the parked; at most CORPSE_BATCH removals and
+-- about 2 x CORPSE_BATCH squares looked up in all. An entry whose corpse is gone (dragged, or picked up and put down
+-- on another square) is dropped. One the cut meets on a square not loaded is parked: not counted in max (the oldest
+-- parked go over max), left to the sweep of its spot. Off (max 0): nothing is kept or pending.
 function H.corpseTick(now)
     local h = hordes()
     local on, c = corpsesOn()
     if not on then
         if #h.corpses > 0 then h.corpses = {} end
+        if #h.parked > 0 then h.parked = {} end
         if #h.sweeps > 0 then h.sweeps = {} end
+        for _ in pairs(H.dying) do H.dying = {} break end
+        for _ in pairs(H.passSeen) do H.passSeen = {} break end
         return
     end
-    local cell, budget = getCell(), H.CORPSE_BATCH
+    local out
+    for inv, d in pairs(H.dying) do
+        if corpseSeen(inv, d) then
+            out = out or {}
+            out[#out + 1] = inv
+        end
+    end
+    if out ~= nil then
+        for _, inv in ipairs(out) do H.dying[inv] = nil end
+    end
+    local cell, budget, looks = getCell(), H.CORPSE_BATCH, 2 * H.CORPSE_BATCH
     local list, max = h.corpses, math.floor(tonumber(c.max) or 0)
     local i = 0
-    -- at most 2 x CORPSE_BATCH entries a tick: the ones whose corpse is gone cost no budget
-    while #list - i > max and budget > 0 and i < 2 * H.CORPSE_BATCH do
+    -- the ones whose corpse is gone cost no budget, only a look
+    while #list - i > max and budget > 0 and looks > 0 do
         i = i + 1
         local e = list[i]
-        local sq = cell:getGridSquare(e.x, e.y, e.z)
-        if sq ~= nil then budget = budget - H.removeTagged(sq, e.h, e.h, 1) end
+        local sq, away
+        sq, away, looks = lookUp(cell, e, looks)
+        if sq ~= nil then
+            budget = budget - H.removeListed(sq, e)
+        elseif away then
+            h.parked[#h.parked + 1] = e
+        end
     end
     if i > 0 then
         local rest = {}
         for k = i + 1, #list do rest[#rest + 1] = list[k] end
         h.corpses = rest
     end
+    local p = h.parked
+    if #p > max then
+        local kept = {}
+        for k = #p - max + 1, #p do kept[#kept + 1] = p[k] end
+        h.parked = kept
+    end
     for k, s in ipairs(h.sweeps) do
-        if budget <= 0 then return end
-        if now >= s.at and cell:getGridSquare(s.x, s.y, s.z) ~= nil then
-            local done
-            budget, done = sweepStep(s, budget, cell)
-            if done and (s.miss or 0) > 0 and (s.tries or 0) < H.SWEEP_TRIES then
-                -- part of the area was not loaded: the server loads about 48 tiles around a player
-                -- (ServerMap.java:260, onlineChunkGridWidth / 2 x 8), the area reaches 60 from the spot.
-                -- ponytail: the whole area again; keep the rows not loaded if the passes cost shows
-                s.row, s.miss, s.tries, s.at = 0, 0, (s.tries or 0) + 1, now + H.SWEEP_RETRY_MS
-            elseif done then
-                table.remove(h.sweeps, k)
-                -- a whole pass: the list entries of the horde and older ones in that area are gone with it. Given
-                -- up with squares not loaded: the entries stay, so the oldest-first cut still finds those corpses.
-                if (s.miss or 0) == 0 then
-                    local R, keep = H.SWEEP_R, {}
-                    for _, e in ipairs(h.corpses) do
-                        if e.h > s.h or e.z ~= s.z or math.abs(e.x - s.x) > R or math.abs(e.y - s.y) > R then
-                            keep[#keep + 1] = e
-                        end
-                    end
-                    h.corpses = keep
+        if budget <= 0 or looks <= 0 then return end
+        if now >= s.at then
+            looks = looks - 1
+            if cell:getGridSquare(s.x, s.y, s.z) ~= nil then
+                local seen, m1, m2, l1, l2 = H.passSeen[s] or {}
+                H.passSeen[s] = seen
+                h.corpses, budget, looks, m1, l1 = sweepList(h.corpses, s, budget, looks, cell, seen)
+                h.parked, budget, looks, m2, l2 = sweepList(h.parked, s, budget, looks, cell, seen)
+                if l1 or l2 then return end   -- out of budget or looks: the rest next tick
+                H.passSeen[s] = nil
+                if (m1 + m2 > 0 or dyingUpTo(s.h)) and (s.tries or 0) < H.SWEEP_TRIES then
+                    -- listed corpses on squares not loaded (the server loads about 48 tiles around a player,
+                    -- ServerMap.java:260, onlineChunkGridWidth / 2 x 8; the area reaches 60 from the spot), or
+                    -- corpses of the horde not made yet
+                    s.tries, s.at = (s.tries or 0) + 1, now + H.SWEEP_RETRY_MS
+                else
+                    table.remove(h.sweeps, k)   -- given up: the entries not loaded stay (the cut, the parked cap)
                 end
+                return
             end
-            return
         end
     end
 end

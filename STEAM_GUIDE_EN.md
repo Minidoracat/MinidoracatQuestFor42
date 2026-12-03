@@ -162,7 +162,8 @@ Once the server has automatic or sponsored hordes on or has had a horde, a "Hord
 [h3]Horde corpses[/h3]
 [list]
 [*] [b]Removed on their own[/b]: at most 500 horde corpses are kept, the oldest go first; 10 minutes after a horde ends, the rest around the spot are removed with everything on them. Loot them before that.
-[*] [b]Player corpses stay[/b]: only the corpses of zombies this mod spawned for a horde are removed; player corpses and other zombies' corpses are never removed.
+[*] [b]Moved corpses stay[/b]: horde corpses dragged, or picked up and put down elsewhere, stay.
+[*] [b]Player corpses stay[/b]: only corpses of zombies this mod spawned for a horde are removed; player corpses and other zombies' corpses never are.
 [*] [b]Find your own corpse[/b]: die within 50 tiles of the spot between the first wave and the end of the horde, and your corpse gets a gold outline (seen through walls) and a light red tint. With Minidoracat MiniMap installed, the maps also show a "My corpse" marker. Only you see them. If the corpse reanimates, the marker stays at its last place, faded; once that zombie is killed, the marker moves to where it fell. The mark goes 24 hours (real time) after the death or once the corpse is gone, and cannot be turned off. Anyone can loot the corpse.
 [/list]
 [b]Admins[/b]: spots, time windows and presets (waves, kinds and the reward) are set up as described in "Horde settings".

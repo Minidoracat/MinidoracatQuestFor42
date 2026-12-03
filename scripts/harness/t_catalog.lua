@@ -4,7 +4,7 @@ return function(T)
     T.hour = 12
     T.raining = false
     getGameTime = getGameTime or function()
-        return { getHour = function() return T.hour end, getWorldAgeHours = function() return 100 end }
+        return { getHour = function() return T.hour end, getWorldAgeHours = function() return T.worldAge or 100 end }
     end
     RainManager = RainManager or { isRaining = function() return T.raining end }
     getNumActivePlayers = getNumActivePlayers or function() return #T.online end
@@ -102,6 +102,7 @@ return function(T)
         return { __class = "IsoZombie",
             getAttackedBy = function() return killer end,
             hasModData = function() return false end,   -- IsoObject.java:1037 (Hordes.markZombieDead asks)
+            getInventory = function() return {} end,   -- Hordes.onZombieDead asks (a corpse dragged before it was listed)
             getCurrentSquare = function() return sq end }
     end
 

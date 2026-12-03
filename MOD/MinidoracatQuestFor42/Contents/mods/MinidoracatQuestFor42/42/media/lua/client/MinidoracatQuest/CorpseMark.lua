@@ -1,7 +1,8 @@
 -- MinidoracatQuest/CorpseMark.lua: this player's own marked corpse (plan quest-corpse-highlight-1102; server side is
 -- Hordes.lua "player corpse marks"). The server sends { mark } at each change and at hello (false: none). Once a second
--- the corpse within 1 square of the mark gets an outline and a light tint for player 0: matched by ObjectID, which
--- server and client share (RemoveCorpseFromMap relies on it), or by the modData key after the area reloaded. Each
+-- the corpse within 1 square of the mark gets an outline and a light tint for player 0: matched by ObjectID once the
+-- server has read it (server and client share it, RemoveCorpseFromMap relies on it, a save keeps it: IsoDeadBody.java
+-- :779), before that by the modData key. Each
 -- second again: the loot window and the context menu clear corpse highlights (ISInventoryPage.updateContainerHighlight,
 -- ISWorldObjectContextMenu), so it also claims the object through ISInventoryPage.OnObjectHighlighted. A walker mark
 -- (the corpse reanimated) has no corpse to light; HordeMap.lua puts the mark on MiniMap.
@@ -26,8 +27,8 @@ local function find(m)
             local list = sq ~= nil and sq:getStaticMovingObjects() or nil
             for i = 0, (list ~= nil and list:size() or 0) - 1 do
                 local b = list:get(i)
-                if instanceof(b, "IsoDeadBody") and ((m.oid ~= nil and b:getObjectIDAsLong() == m.oid)
-                    or (b:hasModData() and b:getModData()[Q.Contract.MARK_KEY] == m.key)) then return b end
+                if instanceof(b, "IsoDeadBody") and (m.oid ~= nil and b:getObjectIDAsLong() == m.oid
+                    or m.oid == nil and b:hasModData() and b:getModData()[Q.Contract.MARK_KEY] == m.key) then return b end
             end
         end
     end

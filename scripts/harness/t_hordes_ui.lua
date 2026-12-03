@@ -1364,7 +1364,7 @@ return function(T)
         and reg.marker[2] == M.markerProvider, "MiniMap present: zone and marker providers registered")
 
     -- plan quest-corpse-highlight-1102: the owner's corpse lit (outline + tint) and on MiniMap
-    T.section("corpse mark: found by ObjectID or modData key, lit, released; its MiniMap marker")
+    T.section("corpse mark: found by ObjectID (the modData key before it is known), lit, released; its MiniMap marker")
     do   -- its own locals: this function is near Lua's 200 local limit
         local CM, KEY, t0 = Q.CorpseMark, Q.Contract.MARK_KEY, T.now
         local claimed = {}
@@ -1386,12 +1386,15 @@ return function(T)
         T.check(mk ~= nil and #mk.markers == 1 and mk.markers[1].id == "mq_corpse" and mk.markers[1].x == CX
             and mk.markers[1].label == "IGUI_MQ_MyCorpse" and mk.markers[1].state == "live" and M.zoneProvider() == M.NONE,
             "MiniMap: one corpse marker at the mark (no horde, no zone)")
-        -- the area reloaded: a new object, new ObjectID, the key in its modData
-        local reloaded = T.body{ x = CX - 1, y = CY + 1, z = 0, oid = 900, modData = { [KEY] = "me#1" } }
+        -- the area reloaded: a new object with the ObjectID (a save keeps it); a corpse met first with the key and
+        -- another ObjectID stays dark
+        local keyed = T.body{ x = CX - 1, y = CY - 1, z = 0, oid = 900, modData = { [KEY] = "me#1" } }
         table.remove(T.bodiesAt(CX + 1, CY, 0), 1)
+        local reloaded = T.body{ x = CX - 1, y = CY + 1, z = 0, oid = 78 }
         tick()
-        T.check(reloaded.lit.outline == true and mine.lit.outline == false and claimed[mine] == nil,
-            "after a reload: found by the modData key; the old object released")
+        T.check(reloaded.lit.outline == true and keyed.lit.outline == nil and mine.lit.outline == false
+            and claimed[mine] == nil, "after a reload: found by ObjectID, not by the key on another corpse; the old object released")
+        table.remove(T.bodiesAt(CX - 1, CY - 1, 0), 1)
         Cl.receive("corpseMark", { mark = { key = "me#1", at = 1, state = "walker", x = CX, y = CY, z = 0 } })
         tick()
         T.check(reloaded.lit.outline == false and reloaded.lit.tint == false and claimed[reloaded] == nil

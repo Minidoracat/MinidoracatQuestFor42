@@ -250,7 +250,7 @@
 4	server/MinidoracatQuest/Hordes.lua|account|2<3
 1	server/MinidoracatQuest/Hordes.lua|award|5<6
 1	server/MinidoracatQuest/Hordes.lua|encode|1<2
-2	server/MinidoracatQuest/Hordes.lua|get|1<2
+5	server/MinidoracatQuest/Hordes.lua|get|1<2
 1	server/MinidoracatQuest/Hordes.lua|nearCount|1<2
 1	server/MinidoracatQuest/Identity.lua|get|1<2
 1	server/MinidoracatQuest/Net.lua|get|1<2

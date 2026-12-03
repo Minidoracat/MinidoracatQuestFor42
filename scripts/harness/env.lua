@@ -17,21 +17,29 @@ Quick reference
       like fresh zombies on a dedicated server, quest-hz-1026e; T.staleOwner = p makes them still owned by p,
       T.staleUseless = true keeps them useless (42.21; since 42.22 addZombiesInOutfit* clears it itself) and
       T.staleAttacker = p keeps p as their attacker, like a reused engine
-      object); z:Kill(killer) fires OnZombieDead, then leaves a corpse with a copy of the zombie's modData (die() ->
-      becomeCorpse, IsoDeadBody.java:384); z:die() is Kill(getAttackedBy()) (IsoGameCharacter.java:14623-14626: the
+      object); z:Kill(killer) fires OnZombieDead, sets z:isOnKillDone(), then (unless T.lateCorpse) z:becomeCorpse(): a zombie's corpse with
+      a copy of its modData, its online id, its inventory (z:getInventory(), T.container: the corpse becomes its
+      parent, IsoDeadBody.java:328, and the zombie gets a new one, :334) and the world age (T.worldAge, default 100) as
+      death time, then the zombie's removeFromWorld (IsoDeadBody.java:298-424); z:die() is Kill(getAttackedBy()) (IsoGameCharacter.java:14623-14626: the
       server's path when the owner client reports the death, NetworkZombiePacker.java:92-93);
       cell = true: also in getCell():getZombieList() (T.cellZombies, a client's list; removeFromWorld takes it out,
       z.unregistered after z:getEmitter():unregister()).
       T.boot{ sp = true }: online id -1 (only the dedicated server hands them out) and spawns join the cell's list.
       Spawns fire OnZombieCreate; T.reuseZombie(z): the engine hands the object out again (OnZombieCreate, back in the
-      cell's list, a new online id on the dedicated server, modData cleared: IsoZombie.java:4470-4471; the attacker
-      stays, resetForReuse never touches it: :4379-4476, VirtualZombieManager.java:271-329)
-  T.body{ x, y, z, modData, oid } IsoDeadBody on that square (a player's corpse: the player's modData copied, :384);
-      oid = its ObjectID (default a new one; server and client share it); highlight setters record into b.lit.
+      cell's list, a new online id on the dedicated server, modData cleared: IsoZombie.java:4470-4471, isOnKillDone()
+      false: VirtualZombieManager.java:280; the attacker and the inventory stay, resetForReuse never touches them:
+      :4357-4476, VirtualZombieManager.java:271-329); T.poolCorpse(z, x, y): the engine makes a corpse of the object
+      there straight from its pool (:193-200: reset the same way, no OnZombieCreate, no online id)
+  T.body{ x, y, z, modData, oid, zombie, charId, deathTime, container } IsoDeadBody on that square (a player's corpse:
+      the player's modData copied, :386); getSquare() is getCell()'s; oid = its ObjectID (default a new one; server and
+      client share it); charId its online id
+      (-1, and -1 after a keepGmd restart: not saved); highlight setters record into b.lit.
       T.bodiesAt(x, y, z), T.allBodies(), T.removed (removeCorpse calls { body, remote }); corpses stay over a
       T.boot{ keepGmd = true } restart, like the world save keeps them
-  T.die(p): OnCharacterDeath, then p's corpse with a copy of p's modData (IsoDeadBody.java:384); returns it.
-  T.reanimate(b): the corpse leaves its square, a zombie in the cell's list takes its modData (:1989); returns it.
+  T.die(p): OnCharacterDeath, then p's corpse with a copy of p's modData and p's online id (IsoDeadBody.java:386);
+      returns it.
+  T.reanimate(b): the corpse leaves its square, a zombie in the cell's list takes its modData (:1989) and its inventory
+      (:1977-1980, setInventory points it at the zombie: IsoGameCharacter.java:3360; also how a drag starts); returns it.
   T.square(x, y, z) -> nil | "water" | "solid" | other: getCell():getGridSquare for horde exits; T.sounds: addSound calls
   T.cmd(p, cmd, args, requestId)   fills protocol (+ requestId for mutations / admin mutation ops), advances 300 ms,
       fires OnClientCommand and returns the "result" or "admin" reply sent for it (nil when none).
@@ -306,9 +314,10 @@ function T.zombie(o)
     -- single player: no online id (VirtualZombieManager.java:207-221 sets it on GameServer only; quest-hsp-pre-1027a)
     local z = { __class = "IsoZombie", oid = o.oid or (T.mode == "sp" and -1 or T.nextZombieId), outfit = o.outfit or 655360, attacker = o.attacker,
         dead = false, inWorld = o.inWorld ~= false, onSquare = true, sprinter = false, owner = o.owner, ownerPlayer = o.owner,
-        x = o.x or 0, y = o.y or 0, z = o.z or 0, useless = o.useless == true, health = o.health or 2 }
+        x = o.x or 0, y = o.y or 0, z = o.z or 0, useless = o.useless == true, health = o.health or 2, inv = T.container() }
     T.nextZombieId = T.nextZombieId + 1
     function z:getOnlineID() return self.oid end
+    function z:getInventory() return self.inv end
     function z:getX() return self.x end
     function z:getY() return self.y end
     function z:getZ() return self.z end
@@ -342,13 +351,23 @@ function T.zombie(o)
     end
     function z:removeFromSquare() self.onSquare = false end
     function z:getEmitter() return { unregister = function() z.unregistered = true end } end
-    -- IsoGameCharacter.Kill: attacker set, then OnZombieDead (IsoZombie.onKilled); die() then makes the corpse, which
-    -- takes the zombie out of the cell's zombie list (IsoDeadBody.java:392, removeFromWorld)
+    -- IsoGameCharacter.Kill: attacker set, then OnZombieDead (IsoZombie.onKilled); die() then makes the corpse
+    -- (T.lateCorpse: not yet, the test calls becomeCorpse later, as after a fall)
     function z:Kill(killer)
         self.attacker, self.dead = killer, true
         T.fire("OnZombieDead", self)
-        T.body{ x = math.floor(self.x), y = math.floor(self.y), z = self.z, modData = T.deepcopy(self.modData) }
-        for i, c in ipairs(T.cellZombies) do if c == self then table.remove(T.cellZombies, i) break end end
+        self.killDone = true   -- after onKilled (IsoGameCharacter.java:14863-14866)
+        if not T.lateCorpse then self:becomeCorpse() end
+    end
+    function z:isOnKillDone() return self.killDone == true end
+    -- IsoDeadBody's constructor: the modData copied (IsoDeadBody.java:386), a zombie's (:298) with its online id
+    -- (:317), dated at the world age (:424); then the zombie leaves the world (:394, removeFromWorld)
+    function z:becomeCorpse()
+        local b = T.body{ x = math.floor(self.x), y = math.floor(self.y), z = self.z, modData = T.deepcopy(self.modData),
+            zombie = true, charId = self.oid, container = self.inv }
+        self.inv = T.container()
+        self:removeFromWorld()
+        return b
     end
     function z:die()
         if not self.dead then self:Kill(self.attacker) end
@@ -361,10 +380,14 @@ end
 -- then the cell's zombie list (:206) and, on the dedicated server, a new online id (:211-212)
 function T.reuseZombie(z)
     z:removeFromWorld()
-    z.dead, z.inWorld, z.modData = false, true, nil
+    z.dead, z.killDone, z.inWorld, z.modData = false, false, true, nil
     if T.mode ~= "sp" then z.oid, T.nextZombieId = T.nextZombieId, T.nextZombieId + 1 end
     T.fire("OnZombieCreate", z)
     T.cellZombies[#T.cellZombies + 1] = z
+end
+function T.poolCorpse(z, x, y)
+    z.dead, z.killDone, z.modData, z.x, z.y = false, false, nil, x, y
+    return z:becomeCorpse()
 end
 -- LuaManager.java:10433; returns an ArrayList, fewer when squares are not loaded (T.spawnCap). On the dedicated server
 -- these report isExistInTheWorld() false (their square's moving objects do not list them) for at least 1.5 s after the
@@ -391,10 +414,14 @@ end
 T.sounds, T.square = {}, nil
 T.bodies, T.removed = {}, {}   -- "x,y,z" -> { IsoDeadBody }
 T.nextObjectId = 1
+-- ItemContainer: getParent (ItemContainer.java:2702), the corpse once one holds it (IsoObject.java:1919-1922)
+function T.container() return { getParent = function(self) return self.parent end } end
 local function bodyKey(x, y, z) return x .. "," .. y .. "," .. (z or 0) end
 function T.body(o)
     local b = { __class = "IsoDeadBody", x = o.x or 0, y = o.y or 0, z = o.z or 0, modData = o.modData,
-        objId = o.oid or T.nextObjectId, lit = {} }
+        objId = o.oid or T.nextObjectId, lit = {}, zombie = o.zombie == true, charId = o.charId or -1,
+        deathTime = o.deathTime or T.worldAge or 100, container = o.container }
+    if o.container ~= nil then o.container.parent = b end
     T.nextObjectId = T.nextObjectId + 1
     -- IsoObject.java:1037: a table that is not empty
     function b:hasModData() return self.modData ~= nil and next(self.modData) ~= nil end
@@ -403,6 +430,10 @@ function T.body(o)
         return self.modData
     end
     function b:getObjectIDAsLong() return self.objId end
+    function b:isZombie() return self.zombie end
+    function b:getCharacterOnlineID() return self.charId end
+    function b:getDeathTime() return self.deathTime end
+    function b:getSquare() return getCell():getGridSquare(self.x, self.y, self.z) end
     function b:getX() return self.x + 0.5 end
     function b:getY() return self.y + 0.5 end
     function b:setOutlineHighlight(pn, on) self.lit.outline = on end
@@ -417,13 +448,14 @@ end
 function T.die(p)
     p.dead = true
     T.fire("OnCharacterDeath", p)
-    return T.body{ x = math.floor(p.x), y = math.floor(p.y), z = p.z, modData = T.deepcopy(p.modData) }
+    return T.body{ x = math.floor(p.x), y = math.floor(p.y), z = p.z, modData = T.deepcopy(p.modData), charId = p.oid }
 end
 function T.reanimate(b)
     local list = T.bodies[bodyKey(b.x, b.y, b.z)] or {}
     for i, x in ipairs(list) do if x == b then table.remove(list, i) break end end
     local z = T.zombie{ x = b.x, y = b.y, z = b.z, cell = true }
     z.modData = T.deepcopy(b.modData)
+    if b.container ~= nil then z.inv, b.container.parent, b.container = b.container, z, nil end
     return z
 end
 function T.bodiesAt(x, y, z) return T.bodies[bodyKey(x, y, z)] or {} end
@@ -439,6 +471,9 @@ function getCell()
         if kind == nil then return nil end
         local key = bodyKey(x, y, z)
         return {
+            getX = function() return x end,
+            getY = function() return y end,
+            getZ = function() return z or 0 end,
             isFree = function() return kind ~= "solid" end,
             isWaterSquare = function() return kind == "water" end,
             getStaticMovingObjects = function() return T.javaList(T.bodies[key] or {}) end,
@@ -553,8 +588,12 @@ local function resetWorld(opts)
     T.serverOptions = opts.serverOptions or { SleepAllowed = true }
     T.zombies, T.cellZombies, T.spawnCalls, T.spawnCap, T.staleOwner, T.staleUseless, T.staleAttacker, T.spawnHealth =
         {}, {}, {}, nil, nil, nil, nil, nil
-    T.sounds, T.square = {}, nil   -- horde server mocks
-    if not opts.keepGmd then T.bodies = {} end   -- the world save keeps corpses like Global ModData
+    T.sounds, T.square, T.lateCorpse = {}, nil, nil   -- horde server mocks
+    if not opts.keepGmd then
+        T.bodies = {}
+    else   -- the world save keeps corpses like Global ModData, not their online id (IsoDeadBody.java:317, not saved)
+        for _, list in pairs(T.bodies) do for _, b in ipairs(list) do b.charId = -1 end end
+    end
     T.removed = {}
     T.steam = opts.steam or false
     T.nextOnlineId = 0

@@ -372,4 +372,19 @@ return function(T, F)
         T.check(h.cur.actor == "donate" and d.hordeAt == back and d.later == nil and d.next.target == 2000,
             "the next round planned: the one behind takes the slot")
     end)
+
+    section("donate: the Points page lists the donation only while players can give", function()
+        local Q = T.boot({ sp = true })
+        T.tick(2)
+        local p = T.player{ name = "solo" }
+        local C = MinidoracatQuest.Client
+        donateCfg(Q, { enabled = true, target = 2000 })
+        cmd(p, "hello")
+        T.check(C.state ~= nil and type(C.state.donate) == "table" and C.uses(C.state).donate == nil,
+            "on without a horde spot: no row on the Points page")
+        setup(Q)
+        cmd(p, "hello")
+        local u = C.uses(C.state).donate
+        T.check(u ~= nil and u.target == 2000, "with a spot: the row, with the round's target")
+    end)
 end

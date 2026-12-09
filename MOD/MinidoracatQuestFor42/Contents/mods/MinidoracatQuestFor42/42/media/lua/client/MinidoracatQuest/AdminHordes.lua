@@ -736,6 +736,8 @@ end
 local function layoutPaid(P, pg, F, lw, ids)
     F:head("hpd", getText("IGUI_MQ_Admin_HordePaidHead"))
     F:text("pdn", getText("IGUI_MQ_Admin_HordePaidNote"), "textMuted")
+    -- players see neither the sponsored horde nor the donation without a spot (Hordes.lua FUND_OFF, Donate.lua DONATE_OFF)
+    if #(AM.get(P.S, "hordes.spots") or {}) == 0 then F:text("pdw", getText("IGUI_MQ_Admin_HordeSpotsNone"), "warning", nil, nil) end
     for _, r in ipairs(AM.PAID) do
         local path, range = r[1], r[2]
         if range == "bool" then
@@ -762,6 +764,7 @@ end
 local function layoutDonate(P, pg, F, lw, ids)
     F:head("hdn", getText("IGUI_MQ_Admin_DonateHead"))
     F:text("dnn", getText("IGUI_MQ_Admin_DonateNote") .. " " .. A.tzNote(), "textMuted")
+    if #(AM.get(P.S, "hordes.spots") or {}) == 0 then F:text("dnw", getText("IGUI_MQ_Admin_HordeSpotsNone"), "warning", nil, nil) end
     local st = pg.data and donateText(P, pg.data.donate)
     if st then F:text("dns", st, "text") end
     local days = {}

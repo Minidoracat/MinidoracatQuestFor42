@@ -1,6 +1,6 @@
 -- MinidoracatQuest/PageExchange.lua: the Points page (page id still "exchange"; user 2026-10-24 split it from My
 --   records, plan points-sinks 2026-11-12 made it the page for every use of points): balance card, the uses on this
---   server (swap / shield / sponsored horde / squad contracts jump to their page, the exchange row opens
+--   server (swap / shield / sponsored horde / donation / squad contracts jump to their page, the exchange row opens
 --   ExchangeDialog, the page's only primary button), the point titles (buy, wear), the title colour for rent (plan
 --   points-play 2026-11-12 section 4) and the points history (state.exchange.hist and state.spent merged,
 --   C.pointsLog). In the nav while any use is on, exchange works, or there is history (spec.shown, Window.navGroups).
@@ -78,6 +78,10 @@ local function uses(b, page, x, y, w, s)
         local t1 = type(u.horde.tiers) == "table" and u.horde.tiers[1] or {}
         rows[#rows + 1] = { getText("IGUI_MQ_UI_Fund"), { { getText("IGUI_MQ_UI_UseFundSub", D.num(t1.pts or 0)),
             "textMuted" } }, go("useHorde", "hordes", "IGUI_MQ_UI_GoHordes") }
+    end
+    if u.donate then
+        rows[#rows + 1] = { getText("IGUI_MQ_UI_Donate"), { { getText("IGUI_MQ_UI_UseDonateSub", D.num(u.donate.target or 0)),
+            "textMuted" } }, go("useDonate", "weekly", "IGUI_MQ_UI_GoWeekly") }
     end
     if u.contract then
         rows[#rows + 1] = { getText("IGUI_MQ_UI_NavContracts"), { { getText("IGUI_MQ_UI_UseContractSub"), "textMuted" } },

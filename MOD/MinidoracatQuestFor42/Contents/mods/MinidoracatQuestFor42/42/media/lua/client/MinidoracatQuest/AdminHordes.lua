@@ -444,9 +444,12 @@ local function layoutSpots(P, pg, F, lw)
     for i, s in ipairs(spots) do
         names[i], pos[i] = tostring(s.name), tostring(s.x) .. ", " .. tostring(s.y) .. ", " .. tostring(s.z)
     end
-    -- the position column as wide as its widest value: the Map buttons line up (quest-hui-en-1027a)
-    local nameW, posW = A.colW(names, math.floor(F.width / 3)), A.colW(pos, math.floor(F.width / 3))
-    F:listHead({ { text = getText("IGUI_MQ_Admin_ColName"), x = A.PAD }, { text = getText("IGUI_MQ_Admin_ColPos"), x = A.PAD + nameW + A.GAP } })
+    -- the position column as wide as its widest value: the Map buttons line up (quest-hui-en-1027a); the name column
+    -- at least as wide as its header, or Position sits on Name with no spot or short names (quest-dn-ui-*-1209a)
+    local hName = getText("IGUI_MQ_Admin_ColName")
+    local nameW = math.max(A.colW(names, math.floor(F.width / 3)), A.textW(hName) + A.GAP)
+    local posW = A.colW(pos, math.floor(F.width / 3))
+    F:listHead({ { text = hName, x = A.PAD }, { text = getText("IGUI_MQ_Admin_ColPos"), x = A.PAD + nameW + A.GAP } })
     for i, s in ipairs(spots) do
         local rm = F:button("pr" .. i, getText("IGUI_MQ_Admin_Remove"), onSpotRemove)
         rm.spot, rm.spotName = i, s.name

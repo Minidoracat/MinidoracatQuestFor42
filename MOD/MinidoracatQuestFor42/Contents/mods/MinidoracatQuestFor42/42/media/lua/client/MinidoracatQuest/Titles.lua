@@ -11,9 +11,13 @@
 --   "[author]", every other method goes to the real message (ISChat calls getAuthor / setText, and
 --   getTextWithPrefix again when the chat settings change).
 --   Head: the vanilla name rules (IsoGameCharacter.renderlast / updateUserName): own title only with "show your
---   username", the server shows names (DisplayUserName or ShowFirstAndLastName) unless you can see all, not
---   invisible or disguised, square seen and checkCanSeeClient, MouseOverToSeeDisplayName -> only a player under the
---   mouse or within one square of the floor square under it. Skipped while speaking (the chat lines use that place),
+--   username", the server shows names (DisplayUserName or ShowFirstAndLastName) unless you can see all. An invisible
+--   player's title needs the role capabilities vanilla asks for his model and name (SeesInvisiblePlayers,
+--   IsoPlayer.updateLOS; CanSeePlayersStats, updateUserName), a disguised one CanSeePlayersStats: "can see all" grants
+--   neither. Unless you can see all: only over a model the engine does not skip for doRender off, an invisible sprite
+--   or alpha 0 (IsoGameCharacter.render; not the vanilla name's own alpha rule), square seen and
+--   checkCanSeeClient, MouseOverToSeeDisplayName -> only a player under the mouse or within one square of the floor
+--   square under it. Skipped while speaking (the chat lines use that place), off any square (left the world),
 --   in a vehicle (vanilla moves the name), and for yourself during a timed action or a halo note (the progress bar
 --   and the note stack there).
 --   Candidates are rebuilt every 500 ms; a frame only re-checks them and draws.
@@ -132,12 +136,17 @@ local function anyTitle()
     return false
 end
 
+local function can(role, cap) return role ~= nil and role:hasCapability(cap) == true end
+
 function T.scan()
     T.n = 0
     local me = getSpecificPlayer(0)
     if me == nil or not anyTitle() or not enabled("head", "showHeadTitles") then return end
     local so = getServerOptions()
     T.canSeeAll = me:canSeeAll() == true
+    local role = me:getRole()
+    T.seeStats = can(role, Capability.CanSeePlayersStats)
+    T.seeInvisible = T.seeStats and can(role, Capability.SeesInvisiblePlayers)
     if not T.canSeeAll and so:getBoolean("DisplayUserName") ~= true and so:getBoolean("ShowFirstAndLastName") ~= true then
         return
     end
@@ -164,10 +173,14 @@ end
 local function shown(me, p)
     if p:isDead() or p:getVehicle() ~= nil or p:IsSpeaking() then return false end
     if p == me then return not me:hasTimedActions() and me:getHaloTimerCount() <= 0 end
-    if T.canSeeAll then return true end
-    if p:isInvisible() or p:isDisguised() then return false end
+    if p:isInvisible() and not T.seeInvisible then return false end
+    if p:isDisguised() and not T.seeStats then return false end
     local sq = p:getCurrentSquare()
-    return sq ~= nil and sq:getCanSee(0) and me:checkCanSeeClient(p)
+    if sq == nil then return false end
+    if T.canSeeAll then return true end
+    -- a player hidden another way (faded out of sight, a MOD's own invisibility) shows no title either
+    if not p:getDoRender() or p:isSpriteInvisible() or p:isAlphaZero(0) then return false end
+    return sq:getCanSee(0) and me:checkCanSeeClient(p)
 end
 
 function T.render()
@@ -234,5 +247,9 @@ if first then
         end
     end
     Events.OnTick.Add(function() MinidoracatQuest.Titles.onTick() end)
+    -- a role or cheat change (ExtraInfo; a role edited by the server owner) rescans now, not up to SCAN_MS later
+    local function rescan() MinidoracatQuest.Titles.lastScan = nil end
+    Events.RefreshCheats.Add(rescan)
+    Events.OnRolesReceived.Add(rescan)
     Events.OnPreUIDraw.Add(function() MinidoracatQuest.Titles.render() end)
 end

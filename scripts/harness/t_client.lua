@@ -338,20 +338,31 @@ return function(T)
     local mouseX, mouseY = 0, 0
     getMouseX, getMouseY = function() return mouseX end, function() return mouseY end
     local function seeable(p)
-        p.speaking, p.invisible = false, false
+        p.speaking, p.invisible, p.disguised, p.alpha0, p.caps = false, false, false, false, {}
+        p.noRender, p.spriteOff, p.gone = false, false, false
         function p:canSeeAll() return false end
         function p:getVehicle() return nil end
         function p:IsSpeaking() return self.speaking end
         function p:hasTimedActions() return false end
         function p:getHaloTimerCount() return 0 end
         function p:isInvisible() return self.invisible end
-        function p:isDisguised() return false end
-        function p:getCurrentSquare() return { getCanSee = function() return true end } end
+        function p:isDisguised() return self.disguised end
+        function p:getRole()
+            local caps = self.caps
+            return { hasCapability = function(_, c) return caps[c] == true end }
+        end
+        function p:getDoRender() return not self.noRender end
+        function p:isSpriteInvisible() return self.spriteOff end
+        function p:isAlphaZero() return self.alpha0 end
+        function p:getCurrentSquare()
+            if self.gone then return nil end
+            return { getCanSee = function() return true end }
+        end
         function p:checkCanSeeClient() return true end
         function p:getUserNameHeight() return 16 end
         return p
     end
-    seeable(T.online[1])
+    local ha = seeable(T.online[1])
     local hb = seeable(T.player({ name = "bob" }))
     local hc = seeable(T.player({ name = "carol", x = 10010 }))
     push("titles", { full = true, map = { alice = "a_t", bob = "b_t", carol = "c_t" } })
@@ -372,6 +383,43 @@ return function(T)
     showSelf, hb.speaking, hc.invisible = false, true, true
     check(frame() == "", "head: no own title without show-your-username; none while speaking or invisible")
     showSelf, hb.speaking, hc.invisible = true, false, false
+    -- issue #1: vanilla hides an invisible player's model and name by role capability, not by "can see all"
+    hc.invisible, hb.disguised = true, true
+    function ha:canSeeAll() return true end
+    check(frame() == want("a_t"), "head: seeing all shows no invisible or disguised player's title")
+    ha.caps = { CanSeePlayersStats = true }
+    check(frame() == want("a_t", "b_t"), "head: seeing player stats shows a disguised player's title, not an invisible one")
+    -- a role edited by the server owner arrives as OnRolesReceived; the next tick must rescan, not wait SCAN_MS
+    Ti.onTick()
+    ha.caps = {}
+    T.fire("OnRolesReceived")
+    Ti.onTick()
+    drawn = {}
+    Ti.render()
+    check(table.concat(drawn, ",") == want("a_t"), "head: a role losing player stats hides the disguised title on the next tick")
+    ha.caps = { SeesInvisiblePlayers = true }
+    function ha:canSeeAll() return false end
+    check(frame() == want("a_t"), "head: seeing invisible models without player stats shows no invisible player's title")
+    ha.caps.CanSeePlayersStats = true
+    check(frame() == want("a_t", "b_t", "c_t"), "head: a role seeing invisible players and their stats shows the title")
+    ha.caps, hc.invisible, hb.disguised = {}, false, false
+    hb.alpha0 = true
+    check(frame() == want("a_t", "c_t"), "head: no title over a model the engine does not draw (alpha 0, not flagged invisible)")
+    hb.alpha0, hb.noRender = false, true
+    check(frame() == want("a_t", "c_t"), "head: no title over a model with rendering off")
+    hb.noRender, hb.spriteOff = false, true
+    check(frame() == want("a_t", "c_t"), "head: no title over an invisible sprite")
+    hb.spriteOff, hb.alpha0 = false, true
+    function ha:canSeeAll() return true end
+    check(frame() == want("a_t", "b_t", "c_t"), "head: seeing all shows a faded-out player's title (vanilla shows his name)")
+    -- he leaves the world between scans: the frame drops him before the next scan does
+    hb.alpha0, hb.gone = false, true
+    drawn = {}
+    Ti.render()
+    table.sort(drawn)
+    check(table.concat(drawn, ",") == want("a_t", "c_t"), "head: no title for a player off every square, even seeing all")
+    hb.gone = false
+    function ha:canSeeAll() return false end
     opt.DisplayUserName = false
     check(frame() == "", "head: the server shows no names, so no titles either")
     opt.DisplayUserName, opt.MouseOverToSeeDisplayName = true, true

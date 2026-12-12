@@ -247,8 +247,12 @@ if first then
         end
     end
     Events.OnTick.Add(function() MinidoracatQuest.Titles.onTick() end)
-    -- a role or cheat change (ExtraInfo; a role edited by the server owner) rescans now, not up to SCAN_MS later
-    local function rescan() MinidoracatQuest.Titles.lastScan = nil end
+    -- a role or cheat change (ExtraInfo; a role edited by the server owner) rescans now, not up to SCAN_MS later;
+    -- the old grants go at once: a save pause skips OnTick but not the UI draw
+    local function rescan()
+        local t = MinidoracatQuest.Titles
+        t.lastScan, t.seeStats, t.seeInvisible = nil, false, false
+    end
     Events.RefreshCheats.Add(rescan)
     Events.OnRolesReceived.Add(rescan)
     Events.OnPreUIDraw.Add(function() MinidoracatQuest.Titles.render() end)

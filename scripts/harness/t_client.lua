@@ -402,6 +402,16 @@ return function(T)
     check(frame() == want("a_t"), "head: seeing invisible models without player stats shows no invisible player's title")
     ha.caps.CanSeePlayersStats = true
     check(frame() == want("a_t", "b_t", "c_t"), "head: a role seeing invisible players and their stats shows the title")
+    -- losing the role between ticks (a save pause skips OnTick, not the UI draw): no frame with the old grant
+    for _, ev in ipairs({ "RefreshCheats", "OnRolesReceived" }) do
+        ha.caps = { SeesInvisiblePlayers = true, CanSeePlayersStats = true }
+        frame()
+        ha.caps = {}
+        T.fire(ev)
+        drawn = {}
+        Ti.render()
+        check(table.concat(drawn, ",") == want("a_t"), "head: " .. ev .. " drops the old grant before the next tick")
+    end
     ha.caps, hc.invisible, hb.disguised = {}, false, false
     hb.alpha0 = true
     check(frame() == want("a_t", "c_t"), "head: no title over a model the engine does not draw (alpha 0, not flagged invisible)")

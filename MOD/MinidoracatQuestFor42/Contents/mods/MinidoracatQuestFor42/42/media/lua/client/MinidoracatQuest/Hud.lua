@@ -270,7 +270,8 @@ local function hordeRowOps(b, r, y, w, pad, lh)
     local ch = D.chipH()
     local xr = w - pad - 18
     b.cv.hideHit = { x0 = xr, y0 = y, x1 = w, y1 = y + ch, xx = w - pad - 12, ty = y + 3, id = r.hordeId }
-    tip(b, xr, y, w - xr, ch, getText("IGUI_MQ_Horde_Hide"))
+    -- the short label (one line on the panel); the long MuteTip is on the daily / hordes page button
+    tip(b, xr, y, w - xr, ch, getText("IGUI_MQ_Horde_MuteHud"))
     local rest = r.state == "rest"
     local tw = rest and 0 or b:textRight(xr - 4, y + 3, r.time, tok) + 8
     b:fitText(nameX, y + 3, r.name, xr - 4 - tw - nameX, "text")

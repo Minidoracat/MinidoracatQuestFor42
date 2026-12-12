@@ -93,7 +93,11 @@ function P.layout(page)
         D.finish(page, y)
         return
     end
+    local serverPrefs = type(s.prefs) == "table" and s.prefs or {}
+    -- the draft outlives a page switch (design 2026-12-12); once it matches the server's it is no draft
+    if page.draft ~= nil and P.same(page.draft, serverPrefs) then page.draft = nil end
     local list = P.current(page)
+    D.mark(page, "prefs", y, nil)
     y = b:header(x, y, x + w, getText("IGUI_MQ_UI_Prefs"),
         { { getText("IGUI_MQ_UI_PrefsCount", tostring(#list), tostring(P.MAX)), "textMuted" } })
     y = b:para(x, y, getText("IGUI_MQ_UI_PrefsRule"), w, "textMuted") + 4
@@ -109,15 +113,20 @@ function P.layout(page)
     -- at the cap the other chips are disabled: say why under them (focus skips disabled chips, so no tooltip)
     if #list >= P.MAX then y = b:para(x, y - 4, D.codeText("TOO_MANY_PREFS"), w, "textMuted") + 4 end
     local apply = page.pool:button("apply", UI, theme, getText("IGUI_MQ_UI_PrefsApply"), page, P.onApply, "primary")
-    local serverPrefs = type(s.prefs) == "table" and s.prefs or {}
-    apply:setEnabled(not C.isPending(page.prefsRid) and not P.same(list, serverPrefs))
+    local pending = C.isPending(page.prefsRid)
+    apply:setEnabled(not pending and page.draft ~= nil)
     apply:setX(x)
     apply:setY(y)
-    if page.msg ~= nil then
-        b:fitText(x + apply.width + 10, y + math.floor((apply.height - D.fontH()) / 2), page.msg[1],
-            w - apply.width - 10, page.msg[2])
+    local mx, my = x + apply.width + 10, y + math.floor((apply.height - D.fontH()) / 2)
+    if page.draft ~= nil and not pending then
+        mx = mx + b:fitText(mx, my, getText("IGUI_MQ_UI_PrefsDirty"), x + w - mx, "warning", nil) + 10
     end
     y = y + apply.height + 4
+    -- the reply: beside the button while it fits, else under it in full (a failed apply keeps the draft line too)
+    if page.msg ~= nil then
+        if D.textW(page.msg[1], nil) <= x + w - mx then b:text(mx, my, page.msg[1], page.msg[2], nil)
+        else y = b:para(x, y, page.msg[1], w, page.msg[2], nil) + 4 end
+    end
     y = b:para(x, y, getText("IGUI_MQ_UI_PrefsWhen"), w, "textMuted") + GAP
     y = b:header(x, y + 6, x + w, getText("IGUI_MQ_UI_Privacy"))
     local label = getText("IGUI_MQ_UI_Anon")
@@ -208,6 +217,6 @@ P.spec = {
     id = "settings", label = "IGUI_MQ_UI_NavSettings", icon = "settings", group = "tail", order = 90,
     build = function(page) D.scrollPage(page) end,
     layout = function(page) MinidoracatQuest.PageSettings.layout(page) end,
-    onHide = function(page) page.draft, page.msg = nil, nil end,
+    onHide = function(page) page.msg = nil end,
 }
 W.register(P.spec)

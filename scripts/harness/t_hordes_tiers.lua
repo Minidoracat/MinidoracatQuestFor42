@@ -83,6 +83,7 @@ return function(T, F)
         T.check(#ft == 1 and ft[1].pts == 1200 and ft[1].name == "hard", "the fund toast names its tier")
         local st = H.stateHordes(nil, "bob", T.now).fund
         T.check(st.tier == 2 and st.name == "hard" and st.hp == 2 and st.pts == 1200, "the fund view: tier, name, hp")
+        T.check(st.backPct == 10, "the fund view: the share back it settles with")
         r = pledge(bob, 100, 1200, 3)
         T.check(r and r.code == "PRICE_CHANGED" and f.total == 300, "joining with another tier: PRICE_CHANGED")
         r = pledge(bob, 100, 2500)
@@ -93,6 +94,11 @@ return function(T, F)
         T.check(r and r.ok and f.total == 500, "joining with the fund's tier")
         -- an admin edits the tiers meanwhile: the open fund keeps its copy
         paid(Q, { tiers = { tier("normal", nil, 600, 1), tier("hard", nil, 1500, 4) } })
+        paid(Q, { backPct = 20 })
+        T.check(H.stateHordes(nil, "bob", T.now).fund.backPct == 10, "backPct changed today: the open fund still shows its 10")
+        f.backPct = 0
+        T.check(H.stateHordes(nil, "bob", T.now).fund.backPct == 0, "a fund opened with 0 back shows 0, not today's 20")
+        f.backPct = 10
         r = pledge(bob, 700, 1200, 2)
         T.check(r and r.ok and f.state == "ready" and f.pts == 1200 and f.hp == 2, "the open fund keeps its price and toughness")
         h.fund = nil

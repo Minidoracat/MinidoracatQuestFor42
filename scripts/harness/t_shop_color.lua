@@ -138,14 +138,30 @@ function M.client(T, kit)
 
     T.section("title colour: the Points page")
     local pg = kit.newPage()
+    pg.tab = "titles"
     local until5 = C.serverNow() + 5 * DAY
     state({ balance = 1000, title = "spend_1", titles = { "spend_1" }, titleColor = { c = "blue", untilMs = until5 } })
     MQ.PageExchange.layout(pg)
     check(drew(pg, "IGUI_MQ_UI_ColorHead") and drew(pg, "IGUI_MQ_UI_ColorLeft|IGUI_MQ_UI_Color_blue|IGUI_MQ_UI_Days|5")
         and drew(pg, "IGUI_MQ_UI_ChatTitle|IGUI_MQ_Title_spend_1"), "the section: the colour and days left, the preview")
     check(btn(pg, "col:blue") == nil and drew(pg, "IGUI_MQ_UI_TitleWorn") and btn(pg, "col:gold") and btn(pg, "col:green")
-        and btn(pg, "col:white") and drew(pg, "IGUI_MQ_UI_Color_purple") and drew(pg, "IGUI_MQ_UI_ColorNote|300|IGUI_MQ_UI_Days|7"),
-        "each row a name and a button; the one in use says so")
+        and btn(pg, "col:white") and drew(pg, "IGUI_MQ_UI_Color_purple") and drew(pg, "IGUI_MQ_UI_ColorRule|IGUI_MQ_UI_Days|7")
+        and drew(pg, "IGUI_MQ_UI_ColorPrice|300|IGUI_MQ_UI_Days|7")
+        and btn(pg, "col:green").opts.title == "IGUI_MQ_UI_ColorRent|IGUI_MQ_UI_Days|7|300",
+        "each row a name and a button with the days and the price; the one in use says so")
+    local function token(frag)
+        for i = 1, pg.canvas.n do
+            local o = pg.canvas.ops[i]
+            if type(o.s) == "string" and string.find(o.s, frag, 1, true) then return o.c and o.c.token end
+        end
+    end
+    check(token("IGUI_MQ_UI_ColorMpOnly") == "textMuted", "multiplayer: the 'others see it' note is muted")
+    local realIsClient = isClient
+    isClient = function() return false end
+    MQ.PageExchange.layout(pg)
+    isClient = realIsClient
+    check(token("IGUI_MQ_UI_ColorMpOnly") == "warning", "single player: the 'only others in multiplayer see it' note warns")
+    MQ.PageExchange.layout(pg)
     press(btn(pg, "col:green"))
     local d = kit.dialogs[#kit.dialogs]
     check(d.title == "IGUI_MQ_UI_ColorAsk|IGUI_MQ_UI_Color_green" and d.confirmText == "IGUI_MQ_UI_ColorUse|IGUI_MQ_UI_Color_green"

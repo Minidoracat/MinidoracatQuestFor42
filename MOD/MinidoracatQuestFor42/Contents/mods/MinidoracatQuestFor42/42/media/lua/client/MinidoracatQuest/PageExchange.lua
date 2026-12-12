@@ -1,15 +1,21 @@
 -- MinidoracatQuest/PageExchange.lua: the Points page (page id still "exchange"; user 2026-10-24 split it from My
---   records, plan points-sinks 2026-11-12 made it the page for every use of points): balance card, the uses on this
---   server (swap / shield / sponsored horde / donation / squad contracts jump to their page, the exchange row opens
---   ExchangeDialog, the page's only primary button), the point titles (buy, wear), the title colour for rent (plan
---   points-play 2026-11-12 section 4) and the points history (state.exchange.hist and state.spent merged,
---   C.pointsLog). In the nav while any use is on, exchange works, or there is history (spec.shown, Window.navGroups).
+--   records, plan points-sinks 2026-11-12 made it the page for every use of points, design 2026-12-12 split it in
+--   three tabs): the balance card, then the tabs
+--   * Uses: "use here" (the streak shield, the daily page's own card, and the exchange row that opens ExchangeDialog,
+--     the page's only primary button) and "use on its page" (swap / sponsored horde / donation / squad contracts open
+--     their page at their section, W.select anchor; the titles row switches to the Titles tab);
+--   * Titles and colour (shown while titles or the colour are sold, or a colour still runs): the point titles (buy,
+--     wear) and the title colour for rent (plan points-play 2026-11-12 section 4);
+--   * Points history (state.exchange.hist and state.spent merged, C.pointsLog).
+--   W.select("exchange", tab id) opens a tab. In the nav while any use is on, exchange works, or there is history
+--   (spec.shown, Window.navGroups).
 
 if isServer() then return end
 
 require "MinidoracatQuest/Client"
 require "MinidoracatQuest/Draw"
 require "MinidoracatQuest/Window"
+require "MinidoracatQuest/PageDaily"
 
 local Q = MinidoracatQuest
 local C, D, W = Q.Client, Q.Draw, Q.Window
@@ -29,86 +35,63 @@ function P.shown()
 end
 
 function P.onExchange() if Q.ExchangeDialog then Q.ExchangeDialog.open() end end
-function P.onGo(page, btn) W.select(btn.go) end
+-- the uses on other pages: open the page at the use's section (W.select anchor, D.mark on that page)
+function P.onGo(page, btn) W.select(btn.go, btn.anchor) end
+function P.onTitlesTab(page) D.pickTab(page, "tab", "titles") end
 
--- ===== balance card =====
+local TABS = { uses = true, titles = true, log = true }
+
+-- the Titles and colour tab: titles on sale, the colour for rent, or a rented colour still running (back to gold
+-- stays possible after the colour was switched off)
+local function titlesShown(s, u)
+    return #C.shopTitles(s) > 0 or u.color ~= nil or D.titleColorId(s.titleColor, nil) ~= nil
+end
+
+-- ===== balance card: the label and the big balance on one line, the season and all-time sums on the right when they
+-- fit (else a line under), the spend note =====
 local function card(b, page, x, y, w, s)
     local pts = type(s.points) == "table" and s.points or {}
     local pad = 10
-    local mh, lh = D.fontH(UIFont.Medium), D.fontH()
-    local lines = {
-        { D.wrap(page.UI, getText("IGUI_MQ_UI_PointsSub", D.num(pts.season or 0), D.num(pts.total or 0)), w - 2 * pad, UIFont.Small), "text" },
-        { D.wrap(page.UI, getText("IGUI_MQ_UI_PointsSpendNote"), w - 2 * pad, UIFont.Small), "textMuted" },
-    }
-    local h = pad + lh + 2 + mh + 4 + (#lines[1][1] + #lines[2][1]) * (lh + 2) + pad
+    local mh, lh = D.fontH(UIFont.Medium), D.fontH(nil)
+    local label, num = getText("IGUI_MQ_UI_Balance"), D.num(C.balance(s))
+    local sub = getText("IGUI_MQ_UI_PointsSub", D.num(pts.season or 0), D.num(pts.total or 0))
+    local labW, numW = D.textW(label, nil), D.textW(num, UIFont.Medium)
+    local inline = x + pad + labW + 8 + numW <= x + w - pad
+    local numX = inline and x + pad + labW + 8 or x + pad
+    local topH = inline and mh or lh + 2 + mh
+    local side = inline and numX + numW + 16 + D.textW(sub, nil) <= x + w - pad
+    local subLines = side and {} or D.wrap(page.UI, sub, w - 2 * pad, UIFont.Small)
+    local noteLines = D.wrap(page.UI, getText("IGUI_MQ_UI_PointsSpendNote"), w - 2 * pad, UIFont.Small)
+    local h = pad + topH + 4 + (#subLines + #noteLines) * (lh + 2) + pad
     b:card(x, y, w, h, D.EXTRA.gold)
     local cy = y + pad
-    b:text(x + pad, cy, getText("IGUI_MQ_UI_Balance"), "textMuted")
-    cy = cy + lh + 2
-    b:text(x + pad, cy, D.num(C.balance(s)), D.EXTRA.gold, UIFont.Medium)
-    cy = cy + mh + 4
-    for _, l in ipairs(lines) do
-        for _, t in ipairs(l[1]) do
-            b:text(x + pad, cy, t, l[2])
-            cy = cy + lh + 2
-        end
+    local ly = inline and cy + mh - lh or cy   -- the label on the big number's baseline
+    b:text(x + pad, ly, label, "textMuted", nil)
+    b:text(numX, inline and cy or cy + lh + 2, num, D.EXTRA.gold, UIFont.Medium)
+    if side then b:textRight(x + w - pad, ly, sub, "textMuted", nil) end
+    cy = cy + topH + 4
+    for _, l in ipairs(subLines) do
+        b:text(x + pad, cy, l, "textMuted", nil)
+        cy = cy + lh + 2
+    end
+    for _, l in ipairs(noteLines) do
+        b:text(x + pad, cy, l, "textMuted", nil)
+        cy = cy + lh + 2
     end
     return y + h + GAP
 end
 
--- ===== uses: one row per use on, its button on the right (under the text when wider than 35 % of the list) =====
-local function uses(b, page, x, y, w, s)
-    local u, rows = C.uses(s), {}
-    local function go(key, page_id, label)
-        local btn = page.pool:button(key, page.UI, page.theme, getText(label), page, P.onGo)
-        btn.go = page_id
-        return btn
-    end
-    if u.swap then
-        local free = (C.defs().cfg.daily or {}).swapsPerDay or 1
-        rows[#rows + 1] = { getText("IGUI_MQ_UI_Swap"), { { getText("IGUI_MQ_UI_UseSwapSub", tostring(free),
-            D.num(u.swap.pts or 0), tostring(u.swap.perDay or 0)), "textMuted" } }, go("useSwap", "daily", "IGUI_MQ_UI_GoDaily") }
-    end
-    if u.shield then
-        rows[#rows + 1] = { getText("IGUI_MQ_UI_Shield"), { { getText("IGUI_MQ_UI_UseShieldSub", D.num(u.shield.pts or 0)),
-            "textMuted" } }, go("useShield", "daily", "IGUI_MQ_UI_GoDaily") }
-    end
-    if u.horde then
-        -- the cheapest tier (hordes.paid.tiers go by price, plan points-play-1113)
-        local t1 = type(u.horde.tiers) == "table" and u.horde.tiers[1] or {}
-        rows[#rows + 1] = { getText("IGUI_MQ_UI_Fund"), { { getText("IGUI_MQ_UI_UseFundSub", D.num(t1.pts or 0)),
-            "textMuted" } }, go("useHorde", "hordes", "IGUI_MQ_UI_GoHordes") }
-    end
-    if u.donate then
-        rows[#rows + 1] = { getText("IGUI_MQ_UI_Donate"), { { getText("IGUI_MQ_UI_UseDonateSub", D.num(u.donate.target or 0)),
-            "textMuted" } }, go("useDonate", "weekly", "IGUI_MQ_UI_GoWeekly") }
-    end
-    if u.contract then
-        rows[#rows + 1] = { getText("IGUI_MQ_UI_NavContracts"), { { getText("IGUI_MQ_UI_UseContractSub"), "textMuted" } },
-            go("useContract", "contracts", "IGUI_MQ_UI_GoContracts") }
-    end
-    local e = ex(s)
-    if open(e) then
-        local q = C.exchangeQuote(s, "")
-        local sub = { { getText("IGUI_MQ_UI_ExLeft", D.num(q.left)), "textMuted" },
-            { getText("IGUI_MQ_UI_ExRateNote", D.mult(q.rate)), "textMuted" } }
-        local queued = math.floor(tonumber(e.queued) or 0)
-        if queued > 0 then sub[#sub + 1] = { getText("IGUI_MQ_UI_ExQueuedNote", D.num(queued)), "warning" } end
-        rows[#rows + 1] = { getText("IGUI_MQ_UI_ExTitle"), sub,
-            page.pool:button("exchange", page.UI, page.theme, getText("IGUI_MQ_UI_ExchangeOpen"), page, P.onExchange, "primary") }
-    end
-    y = b:header(x, y, x + w, getText("IGUI_MQ_UI_Uses"))
+-- one list box, a row per use: its name, muted lines, its button on the right (under the text when wider than 35 %
+-- of the list). rows = { { name, { { text, token } }, button } }; returns the y below
+local function useList(b, x, y, w, rows)
     local L = b:list(x, y, w)
-    if #rows == 0 then
-        return b:listEnd(L, b:para(x + 8, y + 6, getText("IGUI_MQ_UI_UsesEmpty"), w - 16, "textMuted") + 4) + GAP
-    end
     for i, r in ipairs(rows) do
         if i > 1 then b:listSep(L, y) end
         local btn = r[3]
         local below = btn.width > w * 0.35
         local tw = w - 16 - (below and 0 or btn.width + 12)
-        local ty = b:para(x + 8, y + 6, r[1], tw, "text")
-        for _, l in ipairs(r[2]) do ty = b:para(x + 8, ty, l[1], tw, l[2]) end
+        local ty = b:para(x + 8, y + 6, r[1], tw, "text", nil)
+        for _, l in ipairs(r[2]) do ty = b:para(x + 8, ty, l[1], tw, l[2], nil) end
         if below then
             btn:setX(x + 8)
             btn:setY(ty + 2)
@@ -121,6 +104,89 @@ local function uses(b, page, x, y, w, s)
         y = ty + 4
     end
     return b:listEnd(L, y) + GAP
+end
+
+-- ===== Uses tab: what this page buys right here, then the uses on their own page =====
+local function uses(b, page, x, y, w, s)
+    local u, here, away = C.uses(s), {}, {}
+    local function go(key, label, pageId, anchor)
+        local btn = page.pool:button(key, page.UI, page.theme, getText(label), page, P.onGo, nil, nil)
+        btn.go, btn.anchor = pageId, anchor
+        return btn
+    end
+    local shield = Q.PageDaily.shieldShown(s)
+    local e = ex(s)
+    if open(e) then
+        local q = C.exchangeQuote(s, "")
+        local sub = { { getText("IGUI_MQ_UI_ExLeft", D.num(q.left)), "textMuted" },
+            { getText("IGUI_MQ_UI_ExRateNote", D.mult(q.rate)), "textMuted" } }
+        local queued = math.floor(tonumber(e.queued) or 0)
+        if queued > 0 then sub[#sub + 1] = { getText("IGUI_MQ_UI_ExQueuedNote", D.num(queued)), "warning" } end
+        here[#here + 1] = { getText("IGUI_MQ_UI_ExTitle"), sub, page.pool:button("exchange", page.UI, page.theme,
+            getText("IGUI_MQ_UI_ExchangeOpen"), page, P.onExchange, "primary", nil) }
+    end
+    if u.swap then
+        -- day.swaps: free swaps left today; day.paid: paid swaps made today (servers that sell them)
+        local day = type(s.day) == "table" and s.day or {}
+        local paidLeft = math.max(0, math.floor(tonumber(u.swap.perDay) or 0) - math.floor(tonumber(day.paid) or 0))
+        away[#away + 1] = { getText("IGUI_MQ_UI_Swap"), { { getText("IGUI_MQ_UI_UseSwapNow",
+            tostring(math.floor(tonumber(day.swaps) or 0)), D.num(u.swap.pts or 0), tostring(paidLeft)), "textMuted" } },
+            go("useSwap", "IGUI_MQ_UI_GoDaily", "daily", "quests") }
+    end
+    if u.horde then
+        -- a fund collecting: its target and how far; else the cheapest tier (hordes.paid.tiers go by price)
+        local f = type(s.hordes.fund) == "table" and s.hordes.fund or nil
+        local sub
+        if f ~= nil and f.state ~= "ready" then
+            sub = getText("IGUI_MQ_UI_UseHordeOpen", D.num(f.pts or 0), D.num(f.total or 0), D.num(f.pts or 0))
+        else
+            local t1 = type(u.horde.tiers) == "table" and u.horde.tiers[1] or {}
+            sub = getText("IGUI_MQ_UI_UseFundSub", D.num(t1.pts or 0))
+        end
+        away[#away + 1] = { getText("IGUI_MQ_UI_Fund"), { { sub, "textMuted" } },
+            go("useHorde", "IGUI_MQ_UI_GoHordes", "hordes", "fund") }
+    end
+    if u.donate then
+        away[#away + 1] = { getText("IGUI_MQ_UI_Donate"), { { getText("IGUI_MQ_UI_UseDonateSub", D.num(u.donate.target or 0)),
+            "textMuted" } }, go("useDonate", "IGUI_MQ_UI_GoHordes", "hordes", "donate") }
+    end
+    if u.contract then
+        away[#away + 1] = { getText("IGUI_MQ_UI_NavContracts"), { { getText("IGUI_MQ_UI_UseContractSub"), "textMuted" } },
+            go("useContract", "IGUI_MQ_UI_GoContracts", "contracts", nil) }
+    end
+    local jumps = #away > 0   -- the "Go to..." note: only rows that open another page
+    local list = C.shopTitles(s)
+    if #list > 0 or u.color ~= nil then
+        local from = nil
+        for _, t in ipairs(list) do if from == nil or t.pts < from then from = t.pts end end
+        local cdays = u.color ~= nil and D.days(tonumber(u.color.days) or 0) or nil
+        local sub
+        if from ~= nil and cdays ~= nil then
+            sub = getText("IGUI_MQ_UI_UseTitlesSub", D.num(from), D.num(u.color.pts or 0), cdays)
+        elseif from ~= nil then
+            sub = getText("IGUI_MQ_UI_UseTitlesSubT", D.num(from))
+        else
+            sub = getText("IGUI_MQ_UI_UseTitlesSubC", D.num(u.color.pts or 0), cdays)
+        end
+        away[#away + 1] = { getText("IGUI_MQ_UI_UseTitles"), { { sub, "textMuted" } }, page.pool:button("useTitles",
+            page.UI, page.theme, getText("IGUI_MQ_UI_GoTitles"), page, P.onTitlesTab, nil, nil) }
+    end
+    if not shield and #here == 0 and #away == 0 then
+        local L = b:list(x, y, w)
+        return b:listEnd(L, b:para(x + 8, y + 6, getText("IGUI_MQ_UI_UsesEmpty"), w - 16, "textMuted", nil) + 4) + GAP
+    end
+    local lh = D.fontH(nil)
+    if shield or #here > 0 then
+        b:text(x, y, getText("IGUI_MQ_UI_UsesHere"), "textMuted", nil)
+        y = Q.PageDaily.shieldCard(b, page, x, y + lh + 4, w, s)
+        if #here > 0 then y = useList(b, x, y, w, here) end
+    end
+    if #away > 0 then
+        b:text(x, y, getText("IGUI_MQ_UI_UsesElsewhere"), "textMuted", nil)
+        y = useList(b, x, y + lh + 4, w, away)
+        if jumps then y = b:para(x, y, getText("IGUI_MQ_UI_UsesJumpNote"), w, "textMuted", nil) + GAP end
+    end
+    return y
 end
 
 -- ===== point titles (plan points-sinks 3): wear the owned ones, buy the ones the balance covers, else how many short
@@ -145,33 +211,34 @@ end
 local function titles(b, page, x, y, w, s)
     local list = C.shopTitles(s)
     if #list == 0 then return y end
-    y = b:header(x, y, x + w, getText("IGUI_MQ_UI_ShopTitles"))
+    y = b:section(x, y, x + w, getText("IGUI_MQ_UI_ShopTitles"), nil)
     local owned = {}
     for _, id in ipairs(type(s.titles) == "table" and s.titles or {}) do owned[id] = true end
     local bal, pending = C.balance(s), C.isPending(page.titleRid)
     local lh = D.fontH()
-    local hName, hPts = getText("IGUI_MQ_UI_TitleLabel"), getText("IGUI_MQ_UI_ColPoints")
+    local hName, hPts, hAct = getText("IGUI_MQ_UI_TitleLabel"), getText("IGUI_MQ_UI_ColPoints"), getText("IGUI_MQ_UI_ColAction")
     local worn = getText("IGUI_MQ_UI_TitleWorn")
-    local ptsW, actW, rows = D.textW(hPts), 0, {}
+    local ptsW, actW, rows = D.textW(hPts, nil), D.textW(hAct, nil), {}
     for _, t in ipairs(list) do
         local r = { t = t, price = D.num(t.pts) }
         if owned[t.id] and s.title == t.id then
-            r.worn, r.actW = true, 20 + D.textW(worn)
+            r.worn, r.actW = true, 20 + D.textW(worn, nil)
         elseif owned[t.id] then
-            r.btn = page.pool:button("tw:" .. t.id, page.UI, page.theme, getText("IGUI_MQ_UI_TitleUse"), page, P.onWear)
+            r.btn = page.pool:button("tw:" .. t.id, page.UI, page.theme, getText("IGUI_MQ_UI_TitleUse"), page, P.onWear, nil, nil)
         elseif bal >= t.pts then
-            r.btn = page.pool:button("tb:" .. t.id, page.UI, page.theme, getText("IGUI_MQ_UI_TitleBuy"), page, P.onBuyTitle)
+            r.btn = page.pool:button("tb:" .. t.id, page.UI, page.theme, getText("IGUI_MQ_UI_TitleBuyFor", D.num(t.pts)), page,
+                P.onBuyTitle, nil, nil)
             r.btn.pay = t.pts
         else
             r.short = getText("IGUI_MQ_UI_PointsShort", D.num(t.pts - bal))
-            r.actW = D.textW(r.short)
+            r.actW = D.textW(r.short, nil)
         end
         if r.btn then
             r.btn.internal = t.id
             r.btn:setEnabled(not pending)
             r.actW = r.btn.width
         end
-        ptsW, actW = math.max(ptsW, D.textW(r.price)), math.max(actW, r.actW)
+        ptsW, actW = math.max(ptsW, D.textW(r.price, nil)), math.max(actW, r.actW)
         rows[#rows + 1] = r
     end
     -- a wide action column (a long translation) goes under the name, so names keep room to wrap
@@ -181,17 +248,21 @@ local function titles(b, page, x, y, w, s)
     local rh = lh + 8
     local L = b:list(x, y, w)
     b:listHead(L, rh)
-    b:fitText(x + 8, y + 4, hName, nameW, "text")
-    b:textRight(ptsR, y + 4, hPts, "text")
+    b:fitText(x + 8, y + 4, hName, nameW, "text", nil)
+    b:textRight(ptsR, y + 4, hPts, "text", nil)
+    if not below then b:textRight(x + w - 8, y + 4, hAct, "text", nil) end
     y = y + rh
     local endsAt = type(s.season) == "table" and tonumber(s.season.endsAt) or nil
     for i, r in ipairs(rows) do
         if i > 1 then b:listSep(L, y) end
-        local ny = b:para(x + 8, y + 4, D.titleText(r.t.id), nameW, D.EXTRA.gold)   -- wraps, never cut
-        if r.t.season and endsAt ~= nil then
-            ny = b:para(x + 8, ny, getText("IGUI_MQ_UI_TitleSeasonOnly", D.duration(D.left(endsAt))), nameW, "textMuted")
-        end
-        b:textRight(ptsR, y + 4, r.price, "text")
+        local name = D.titleText(r.t.id)
+        local ny = b:para(x + 8, y + 4, name, nameW, D.EXTRA.gold, nil)   -- wraps, never cut
+        -- the season-only note: under the action at the right (design 2026-12-12) while the name keeps one line and
+        -- the note fits the row, else under the name
+        local note = r.t.season and endsAt ~= nil and getText("IGUI_MQ_UI_TitleSeasonOnly", D.duration(D.left(endsAt))) or nil
+        local noteRight = note ~= nil and not below and D.textW(name, nil) <= nameW and D.textW(note, nil) <= w - 16
+        if note ~= nil and not noteRight then ny = b:para(x + 8, ny, note, nameW, "textMuted", nil) end
+        b:textRight(ptsR, y + 4, r.price, "text", nil)
         local ay, ax = y + 4, x + w - 8 - r.actW
         if below then ay, ax = ny + 2, x + 8 end
         local bottom = ay + lh
@@ -201,9 +272,13 @@ local function titles(b, page, x, y, w, s)
             bottom = ay - 2 + r.btn.height
         elseif r.worn then
             b:icon(ax, ay, 16, "check", D.EXTRA.success, "v")
-            b:text(ax + 20, ay, worn, D.EXTRA.success)
+            b:text(ax + 20, ay, worn, D.EXTRA.success, nil)
         else
-            b:text(ax, ay, r.short, "textMuted")
+            b:text(ax, ay, r.short, "textMuted", nil)
+        end
+        if noteRight then
+            b:textRight(x + w - 8, bottom + 2, note, "textMuted", nil)
+            bottom = bottom + 2 + lh
         end
         y = math.max(ny, bottom) + 4
     end
@@ -222,65 +297,119 @@ function P.onColor(page, btn)
     local cfg = C.uses(s).color or {}
     local name, days = getText("IGUI_MQ_UI_Color_" .. c), D.days(tonumber(cfg.days) or 0)
     local text = getText("IGUI_MQ_UI_ColorAskNote", D.num(btn.pay), days)
-    if D.titleColorId(s and s.titleColor) ~= nil then text = text .. "\n" .. getText("IGUI_MQ_UI_ColorAskRestart", days) end
+    if D.titleColorId(s and s.titleColor, nil) ~= nil then text = text .. "\n" .. getText("IGUI_MQ_UI_ColorAskRestart", days) end
     D.askSpend(page, "colorRid", { title = getText("IGUI_MQ_UI_ColorAsk", name), text = text .. "\n" .. D.balanceAfter(btn.pay),
         confirm = getText("IGUI_MQ_UI_ColorUse", name) }, "titleColor", { c = c, pay = btn.pay })
 end
 
+-- the preview card: "Preview", the worn title in the colour in use (or "pick a title first"), and on the right the
+-- colour in use with its time left (under the title when the row is too narrow). Returns the y below
+local function preview(b, page, x, y, w, s, cur, tc)
+    local pad, lh = 10, D.fontH(nil)
+    local label = getText("IGUI_MQ_UI_ColorPreview")
+    local right = cur ~= nil and getText("IGUI_MQ_UI_ColorLeft", getText("IGUI_MQ_UI_Color_" .. cur),
+        D.duration(D.left(tc.untilMs))) or nil
+    local worn = s.title ~= nil and s.title ~= ""
+    local font = worn and UIFont.Medium or UIFont.Small
+    local fh = D.fontH(font)
+    local tx = x + pad + D.textW(label, nil) + 12
+    local rw = right ~= nil and D.textW(right, nil) + 12 or 0
+    local rightBelow = right ~= nil and x + w - pad - rw - tx < 80
+    if rightBelow then rw = 0 end
+    local text = worn and getText("IGUI_MQ_UI_ChatTitle", D.titleText(s.title)) or getText("IGUI_MQ_UI_ColorNoTitle")
+    local lines = D.wrap(page.UI, text, x + w - pad - rw - tx, font)
+    local h = pad + math.max(lh, #lines * (fh + 2)) + (rightBelow and lh + 4 or 0) + pad
+    b:card(x, y, w, h, nil)
+    local my = y + pad + math.floor((fh - lh) / 2)   -- the small texts centred on the title's first line
+    b:text(x + pad, my, label, "textMuted", nil)
+    local ly = y + pad
+    for _, l in ipairs(lines) do
+        b:text(tx, ly, l, worn and D.TITLE_RGB[cur or "gold"] or "textMuted", font)
+        ly = ly + fh + 2
+    end
+    if rightBelow then
+        b:text(tx, ly + 2, right, "textMuted", nil)
+    elseif right ~= nil then
+        b:textRight(x + w - pad, my, right, "textMuted", nil)
+    end
+    return y + h + 6
+end
+
+-- the colour section: the price on the right of its title, the rule and the multiplayer-only note before the choice,
+-- the preview, then a table colour | cost | action (a narrow row stacks the cost under the name, a wide action
+-- under both)
 local function colors(b, page, x, y, w, s)
     local cfg = C.uses(s).color
     local tc = type(s.titleColor) == "table" and s.titleColor or nil
-    local cur = D.titleColorId(tc)
+    local cur = D.titleColorId(tc, nil)
     if cfg == nil and cur == nil then return y end
-    local chips = nil
-    if cur ~= nil then
-        chips = { { getText("IGUI_MQ_UI_ColorLeft", getText("IGUI_MQ_UI_Color_" .. cur), D.duration(D.left(tc.untilMs))),
-            D.TITLE_RGB[cur] } }
-    end
-    y = b:header(x, y, x + w, getText("IGUI_MQ_UI_ColorHead"), chips)
-    local lh = D.fontH()
-    b:text(x, y, getText("IGUI_MQ_UI_ColorPreview"), "textMuted")
-    y = y + lh + 2
-    if s.title ~= nil and s.title ~= "" then
-        y = b:para(x, y, getText("IGUI_MQ_UI_ChatTitle", D.titleText(s.title)), w, D.TITLE_RGB[cur or "gold"]) + 4
-    else
-        y = b:para(x, y, getText("IGUI_MQ_UI_ColorNoTitle"), w, "textMuted") + 4
-    end
-    local bal, pending = C.balance(s), C.isPending(page.colorRid)
     local pts = cfg ~= nil and tonumber(cfg.pts) or nil
+    local days = cfg ~= nil and D.days(tonumber(cfg.days) or 0) or nil
+    local chips = nil
+    if cfg ~= nil then chips = { { getText("IGUI_MQ_UI_ColorPrice", D.num(pts or 0), days), D.EXTRA.gold } } end
+    y = b:section(x, y, x + w, getText("IGUI_MQ_UI_ColorHead"), chips)
+    if cfg ~= nil then y = b:para(x, y, getText("IGUI_MQ_UI_ColorRule", days), w, "textMuted", nil) end
+    -- single player: nobody else sees the colour over the head or in chat (design 2026-12-12), so it warns there
+    y = b:para(x, y, getText("IGUI_MQ_UI_ColorMpOnly"), w, isClient() and "textMuted" or "warning", nil) + 6
+    y = preview(b, page, x, y, w, s, cur, tc)
+    local lh = D.fontH(nil)
+    local bal, pending = C.balance(s), C.isPending(page.colorRid)
     local worn = getText("IGUI_MQ_UI_TitleWorn")
-    local rows, actW = {}, 0
+    local hColor, hCost, hAct = getText("IGUI_MQ_UI_ColColor"), getText("IGUI_MQ_UI_ColCost"), getText("IGUI_MQ_UI_ColAction")
+    local rows, nameW, costW, actW = {}, D.textW(hColor, nil), D.textW(hCost, nil), D.textW(hAct, nil)
     local ids = { "gold" }
     for _, c in ipairs(Q.Contract.TITLE_COLORS) do ids[#ids + 1] = c end
     for _, c in ipairs(ids) do
         local r = { c = c, name = getText("IGUI_MQ_UI_Color_" .. c) }
+        if c == "gold" then
+            r.cost = getText("IGUI_MQ_UI_ColorFree")
+        elseif pts ~= nil then
+            r.cost = getText("IGUI_MQ_UI_ColorCost", D.num(pts), days)
+        end
         if c == (cur or "gold") then
-            r.worn, r.actW = true, 20 + D.textW(worn)
+            r.worn, r.actW = true, 20 + D.textW(worn, nil)
         elseif c == "gold" then
-            r.btn = page.pool:button("col:gold", page.UI, page.theme, getText("IGUI_MQ_UI_ColorBack"), page, P.onColor)
+            r.btn = page.pool:button("col:gold", page.UI, page.theme, getText("IGUI_MQ_UI_ColorBack"), page, P.onColor, nil, nil)
             r.btn.internal = ""
         elseif pts ~= nil and bal >= pts then
-            r.btn = page.pool:button("col:" .. c, page.UI, page.theme, getText("IGUI_MQ_UI_ColorUse", r.name), page, P.onColor)
+            r.btn = page.pool:button("col:" .. c, page.UI, page.theme, getText("IGUI_MQ_UI_ColorRent", days, D.num(pts)), page,
+                P.onColor, nil, nil)
             r.btn.internal, r.btn.pay = c, pts
         elseif pts ~= nil then
             r.short = getText("IGUI_MQ_UI_PointsShort", D.num(pts - bal))
-            r.actW = D.textW(r.short)
+            r.actW = D.textW(r.short, nil)
         end
         if r.btn then
             r.btn:setEnabled(not pending)
             r.actW = r.btn.width
         end
+        nameW = math.max(nameW, 22 + D.textW(r.name, nil))
+        costW = math.max(costW, r.cost ~= nil and D.textW(r.cost, nil) or 0)
         actW = math.max(actW, r.actW or 0)
         rows[#rows + 1] = r
     end
-    local below = actW > w * 0.35
-    local nameW = w - 16 - 22 - (below and 0 or actW + 12)
+    local inline = 16 + nameW + 16 + costW + 12 + actW <= w
+    local below = not inline and actW > w * 0.35
+    local costX = x + 8 + nameW + 16
+    local textW = inline and nameW - 22 or w - 16 - 22 - (below and 0 or actW + 12)
+    local rh = lh + 8
     local L = b:list(x, y, w)
+    b:listHead(L, rh)
+    b:fitText(x + 8, y + 4, hColor, inline and nameW or textW + 22, "text", nil)
+    if inline then b:fitText(costX, y + 4, hCost, costW, "text", nil) end
+    if not below then b:textRight(x + w - 8, y + 4, hAct, "text", nil) end
+    y = y + rh
     for i, r in ipairs(rows) do
         if i > 1 then b:listSep(L, y) end
         b:rect(x + 8, y + 4 + math.floor((lh - 14) / 2), 14, 14, D.TITLE_RGB[r.c])   -- the swatch
-        local ny = b:para(x + 30, y + 4, r.name, nameW, "text")
-        if r.c == "gold" then ny = b:para(x + 30, ny, getText("IGUI_MQ_UI_ColorFree"), nameW, "textMuted") end
+        local ny = b:para(x + 30, y + 4, r.name, textW, "text", nil)
+        if r.cost ~= nil then
+            if inline then
+                b:text(costX, y + 4, r.cost, r.c == "gold" and "textMuted" or "text", nil)
+            else
+                ny = b:para(x + 30, ny, r.cost, textW, "textMuted", nil)
+            end
+        end
         local ay, ax = y + 4, x + w - 8 - (r.actW or 0)
         if below then ay, ax = ny + 2, x + 30 end
         local bottom = ay + lh
@@ -290,18 +419,13 @@ local function colors(b, page, x, y, w, s)
             bottom = ay - 2 + r.btn.height
         elseif r.worn then
             b:icon(ax, ay, 16, "check", D.EXTRA.success, "v")
-            b:text(ax + 20, ay, worn, D.EXTRA.success)
+            b:text(ax + 20, ay, worn, D.EXTRA.success, nil)
         elseif r.short then
-            b:text(ax, ay, r.short, "textMuted")
+            b:text(ax, ay, r.short, "textMuted", nil)
         end
         y = math.max(ny, bottom) + 4
     end
-    y = b:listEnd(L, y)
-    if cfg ~= nil then
-        local days = D.days(tonumber(cfg.days) or 0)
-        y = b:para(x, y + 6, getText("IGUI_MQ_UI_ColorNote", D.num(cfg.pts or 0), days), w, "textMuted")
-    end
-    return y + GAP
+    return b:listEnd(L, y) + GAP
 end
 
 -- ===== points history: exchanges (their state in words and color) and spends / refunds, newest first =====
@@ -343,7 +467,6 @@ local function logRow(e)
 end
 
 local function history(b, x, y, w, s)
-    y = b:header(x, y, x + w, getText("IGUI_MQ_UI_PointsLog"))
     local log = C.pointsLog(s)
     local L = b:list(x, y, w)
     if #log == 0 then
@@ -403,15 +526,27 @@ function P.layout(page)
         return
     end
     y = card(b, page, x, y, w, s)
-    y = uses(b, page, x, y, w, s)
-    y = titles(b, page, x, y, w, s)
-    y = colors(b, page, x, y, w, s)
-    y = history(b, x, y, w, s)
+    if TABS[page.want] then page.tab = page.want end   -- W.select("exchange", tab id)
+    local tabsY = y
+    y = D.tabs(page, "tabs", {
+        { id = "uses", label = getText("IGUI_MQ_UI_TabUses") },
+        { id = "titles", label = getText("IGUI_MQ_UI_TabTitles"), hidden = not titlesShown(s, C.uses(s)) },
+        { id = "log", label = getText("IGUI_MQ_UI_PointsLog") },
+    }, "tab", x, y, w)
+    D.mark(page, page.tab, tabsY, nil)
+    if page.tab == "titles" then
+        y = titles(b, page, x, y, w, s)
+        y = colors(b, page, x, y, w, s)
+    elseif page.tab == "log" then
+        y = history(b, x, y, w, s)
+    else
+        y = uses(b, page, x, y, w, s)
+    end
     D.finish(page, y)
 end
 
 P.spec = {
-    id = "exchange", label = "IGUI_MQ_UI_NavExchange", icon = "coins", group = "main", order = 60,
+    id = "exchange", label = "IGUI_MQ_UI_NavExchange", icon = "coins", group = "results", order = 60,
     shown = function() return MinidoracatQuest.PageExchange.shown() end,
     build = function(page) D.scrollPage(page) end,
     layout = function(page) MinidoracatQuest.PageExchange.layout(page) end,

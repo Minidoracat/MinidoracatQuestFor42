@@ -406,7 +406,9 @@ function Ct.state(acc, user, now)
     return out
 end
 
--- the records reply: the player's last results, newest first { at, tpl, size, won, prog, target, back, bonus, mine }
+-- the records reply: the player's last results, newest first { at, tpl, size, won, prog, target, back, bonus, mine,
+-- need, full, stake } (need: the kills of their own the bonus took; full: won and mine >= need, the same test as
+-- Ct.finish; the page's "You" column, design 2026-12-12)
 function Ct.recent(user)
     local out, log = {}, data().log
     for i = #log, 1, -1 do
@@ -415,7 +417,7 @@ function Ct.recent(user)
         if k ~= nil then
             local full = e.won and k >= e.need
             out[#out + 1] = { at = e.at, tpl = e.tpl, size = e.size, won = e.won, prog = e.prog, target = e.target,
-                back = e.back, bonus = full and e.bonus or 0, mine = k }
+                back = e.back, bonus = full and e.bonus or 0, mine = k, need = e.need, full = full, stake = e.stake }
             if #out >= Ct.RECENT then break end
         end
     end

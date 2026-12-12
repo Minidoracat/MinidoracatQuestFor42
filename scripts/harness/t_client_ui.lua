@@ -94,7 +94,18 @@ return function(T)
         function p:contentWidth() return self.width - 12 end
         p._scrollPanel = true
         function p:scrollTo(el) self.scrolledTo = el end
+        function p:setScrollHeight(h) self.scrollH = h end
+        function p:setYScroll(y) self.yScroll = y end
+        function p:getYScroll() return self.yScroll or 0 end
         return p
+    end }
+    -- the framework Tabs (Draw.tabs): items shown / hidden, the selection; 80 px wide unless given, so it fits
+    fake.Tabs = { new = function(o)
+        local t = control(o, 80, 25)
+        t.selected, t.shown = o.selected, {}
+        function t:setItemVisible(id, v) self.shown[id] = v end
+        function t:setSelected(id) self.selected = id end
+        return t
     end }
     -- like the framework: height omitted = content height (24 px rows, 6 px between untitled groups); setSelected
     -- ignores an id it does not list, nil clears
@@ -279,16 +290,39 @@ return function(T)
     check(draws > 100, "canvas issued draw calls (" .. draws .. ")")
     local nav, na = W.nav.groups, W.navAdmin
     local adminId = MQ.Admin and MQ.Admin.id or "admin"
-    check(#nav == 2 and #nav[2].items == 1 and nav[2].items[1].id == "settings" and not W.nav:has(adminId),
-        "W.nav: the main group, then Settings in its own group; no admin row in it")
-    check(na ~= nil and na:isVisible() and #na.groups == 1 and na.groups[1].items[1].id == adminId,
-        "the admin row is in its own list, W.navAdmin")
+    check(#nav == 2 and nav[1].title == "IGUI_MQ_UI_NavGroupQuests" and nav[1].items[1].id == "daily"
+        and nav[2].title == "IGUI_MQ_UI_NavGroupResults" and nav[2].items[1].id == "achievements"
+        and not W.nav:has("settings") and not W.nav:has(adminId),
+        "W.nav: the titled Quests and Results groups; no Settings or admin row in it")
+    check(na ~= nil and na:isVisible() and #na.groups == 1 and na.groups[1].items[1].id == "settings"
+        and na.groups[1].items[2].id == adminId, "Settings, then the admin row, in the bottom list W.navAdmin")
+    local bal = W.balBtn
+    local drawn = {}
+    W.balRender({ width = bal.width, height = bal.height,
+        drawText = function(_, s, x) drawn[#drawn + 1] = { s = s, x = x } end,
+        drawTextRight = function(_, s, x) drawn[#drawn + 1] = { s = s, x = x, right = true } end })
+    check(bal ~= nil and bal:isVisible() and W.nav.y == bal.y + bal.height + 8 and bal.title == "" and #drawn == 2
+        and drawn[1].s == "IGUI_MQ_UI_Balance" and drawn[1].x == 8 and drawn[2].right and drawn[2].x == bal.width - 8
+        and drawn[2].s == D.num(C.balance(C.state)),
+        "the balance button sits above the nav: the label on the left, the balance on the right")
     local navBottom = W.nav.y + W.nav.height
     check(na.y > navBottom + 6 and na.y + na.height == W.win.height - 6,
         "W.navAdmin sits at the bottom of the nav column, well below Settings (more than the group gap)")
     W.win:setHeight(navBottom + 20)
     W.layout()
-    check(na.y == navBottom + W.ADMIN_GAP, "in a short window it stays below Settings instead of covering it")
+    check(W.win.height == 460 and W.win.minHeight == 460 and na.y + na.height == W.win.height - 6,
+        "a window shorter than the nav grows back to its minimum: the bottom list stays on it")
+    local baseMin = W.baseMinH
+    W.baseMinH = 0   -- a small screen: no 460 floor, the nav column sets the minimum
+    W.win:setHeight(navBottom + 20)
+    W.layout()
+    check(na.y == navBottom + W.ADMIN_GAP and W.win.height == na.y + na.height + 6 and W.win.minHeight == W.win.height,
+        "no floor: the window fits the nav column, Settings and admin right under it, on the window")
+    W.baseMinH = dh + 50   -- a nav taller than the default (a small screen, the biggest font)
+    W.layout()
+    W.resetSize()
+    check(W.win.height == dh + 50 and not W.resetBtn:isVisible(), "Reset size with a tall nav: the nav's height, no Reset left")
+    W.baseMinH = baseMin
     W.win:setHeight(dh)
     W.layout()
     check(na.y + na.height == W.win.height - 6, "and goes back to the bottom when the window grows")
@@ -300,7 +334,7 @@ return function(T)
     check(W.current == adminId and na:getSelected() == adminId and W.nav:getSelected() == nil,
         "selecting Admin marks only the admin list")
     W.select("settings")
-    check(W.nav:getSelected() == "settings" and na:getSelected() == nil, "selecting Settings clears the admin list")
+    check(na:getSelected() == "settings" and W.nav:getSelected() == nil, "selecting Settings marks only the bottom list")
     na.onSelect(na.target, adminId, na)
     check(W.current == adminId and W.nav:getSelected() == nil, "a click in the admin list goes through Window.select")
     W.nav.onSelect(W.nav.target, "daily", W.nav)
@@ -320,15 +354,23 @@ return function(T)
     focusedTo = nil
     check(W.nav:onFocusKey(Keyboard.KEY_DOWN) == true and W.nav.cursor == 2 and focusedTo == nil,
         "Down inside the main list stays the list's own step")
-    check(na:onFocusKey(Keyboard.KEY_DOWN) == false and focusedTo == nil, "Down on the admin row: the old edge behaviour")
+    check(na:onFocusKey(Keyboard.KEY_DOWN) == true and na.cursor == 2 and focusedTo == nil
+        and na:onFocusKey(Keyboard.KEY_DOWN) == false, "Down in the bottom list: Settings to Admin, then its edge")
+    W.nav.cursor = 1
+    check(W.nav:onFocusKey(Keyboard.KEY_UP) == true and focusedTo == bal, "Up on the first nav row moves focus to the balance button")
+    focusedTo = nil
+    check(bal:onFocusKey(Keyboard.KEY_DOWN) == true and focusedTo == W.nav and W.nav.cursor == 1,
+        "Down on the balance button moves focus to the first nav row")
+    bal.onClick(bal.target, bal)
+    check(W.current == "exchange", "the balance button opens the Points page")
     C.state.admin = false
     W.onData()
-    check(#W.nav.groups == 2 and W.nav.groups[2].items[1].id == "settings" and not na:isVisible(),
-        "a player's nav ends with Settings; the admin list is hidden")
+    check(#W.nav.groups == 2 and #na.groups == 1 and #na.groups[1].items == 1 and na.groups[1].items[1].id == "settings"
+        and na:isVisible(), "a player's bottom list is Settings alone, still shown")
     W.nav:onFocusKey(Keyboard.KEY_END)
     focusedTo = nil
-    check(W.nav:onFocusKey(Keyboard.KEY_DOWN) == false and focusedTo == nil,
-        "a player: Down on Settings keeps the old behaviour (no hidden admin list to hop to)")
+    check(W.nav:onFocusKey(Keyboard.KEY_DOWN) == true and focusedTo == na,
+        "a player: Down on the last nav row moves focus to Settings")
     fake.Focus = nil
     C.state.admin = true
     W.onData()
@@ -351,10 +393,11 @@ return function(T)
     W.onData()
     check(not navHas("exchange") and W.current == "daily",
         "with exchange off, no history and every use of points off the Points entry leaves the nav and the window leaves its page")
+    check(not W.balBtn:isVisible() and W.nav.y == W.win:contentTop() + 6, "and the balance button goes with it; the nav moves up")
     push("catalog", { rev = 9, overrides = {}, packs = {} })
     C.state.exchange = ex0
     W.onData()
-    check(navHas("exchange"), "Exchange comes back when exchange is available again")
+    check(navHas("exchange") and W.balBtn:isVisible(), "Exchange and the balance button come back when exchange is available again")
 
     T.section("client UI: player pages - swap ask, thousands separator, pins, prefs cap, import note")
     local function drew(page, s)
@@ -420,6 +463,77 @@ return function(T)
     MQ.PageSettings.layout(sp)
     check(drew(sp, "IGUI_MQ_Code_TOO_MANY_PREFS"), "at 3/3 the reason line is drawn under the chips")
     sp.draft = nil
+
+    T.section("client UI: daily page (design 2026-12-12) - today card, pick themes, anchors; weekly without the donation")
+    local gtA = getText
+    getText = function(key, ...)
+        local s = key
+        for i = 1, select("#", ...) do s = s .. "|" .. tostring((select(i, ...))) end
+        return s
+    end
+    local st0 = C.state
+    W.select("daily")
+    -- full state: 1 of 4 done, 3 active, need 3 (Catalog default), no streak.today (an older server): done < need
+    MQ.PageDaily.layout(dp)
+    check(drew(dp, "IGUI_MQ_UI_TodayDone|1|4") and drew(dp, "IGUI_MQ_UI_TodayNext|2|6")
+        and not drew(dp, "IGUI_MQ_UI_TodayCounted|5"), "today: 1 of 4 done; 2 more and the streak becomes 6")
+    local days0 = st0.streak.days
+    st0.streak.days = 0
+    MQ.PageDaily.layout(dp)
+    check(drew(dp, "IGUI_MQ_UI_TodayStart|2") and not drew(dp, "IGUI_MQ_UI_TodayNext|2|1"),
+        "no streak yet: '2 more to start your streak', never 'your streak 1 days'")
+    st0.streak.days = days0
+    st0.streak.today = 1   -- the server counted today (week[1] = done)
+    MQ.PageDaily.layout(dp)
+    check(drew(dp, "IGUI_MQ_UI_TodayCounted|5") and not drew(dp, "IGUI_MQ_UI_TodayNext|2|6"), "today counted: the streak days, no 'n more'")
+    st0.streak.today = 6   -- week[6] is empty: not counted yet
+    local qs0 = st0.day.quests
+    st0.day.quests = { qs0[1], qs0[2], { state = "swapped" }, { state = "expired" } }
+    MQ.PageDaily.layout(dp)
+    check(drew(dp, "IGUI_MQ_UI_TodayDone|1|2") and not drew(dp, "IGUI_MQ_UI_TodayNext|2|6")
+        and not drew(dp, "IGUI_MQ_UI_TodayCounted|5"), "1 active left cannot reach 2 more: no promise; swapped and expired do not count")
+    st0.day.quests, st0.streak.today = qs0, nil
+    MQ.PageDaily.layout(dp)
+    local aq, ash = dp.anchors and dp.anchors.quests, dp.anchors and dp.anchors.shield
+    check(dp.pool.items.prefsPick == nil or not dp.pool.items.prefsPick:isVisible(), "themes picked: no Pick themes button")
+    check(aq ~= nil and ash ~= nil and aq > D.PAD and ash > aq, "anchors: quests, then shield below it")
+    W.select("daily", "quests")
+    check(dp.sp.yScroll == -math.max(0, dp.anchors.quests - D.PAD), "W.select(daily, quests) scrolls the quests to the top")
+    dp.sp.yScroll = 77
+    W.select("daily", "nope")
+    check(dp.sp.yScroll == 77, "an anchor the layout did not mark scrolls nothing")
+    local prefs0 = st0.prefs
+    st0.prefs = nil
+    MQ.PageDaily.layout(dp)
+    local pick = dp.pool.items.prefsPick
+    check(pick ~= nil and pick:isVisible() and drew(dp, "IGUI_MQ_UI_PrefsNone|" .. K.LIMIT.MAX_PREFS .. "|" .. K.LIMIT.PREF_SLOTS),
+        "no themes picked: the hint and Pick themes...")
+    local selA, selW = {}, W.select
+    W.select = function(id, ...) selA[#selA + 1] = { id, ... } return selW(id, ...) end
+    pick.onClick(pick.target, pick)
+    W.select = selW
+    check(#selA == 1 and selA[1][1] == "settings" and selA[1][2] == "prefs" and W.current == "settings",
+        "Pick themes... opens Settings at its preferences")
+    st0.prefs = prefs0
+    W.select("daily")
+    st0.hordes = { cur = { id = 3, state = "active", name = "Gas", town = "muldraugh", x = 1, y = 2, size = 30, left = 13,
+        mine = 9, joined = 4, wave = 1, waves = 1, endsAt = T.now + 600000 } }
+    MQ.PageDaily.layout(dp)
+    local hh = dp.pool.items.hordeHud
+    check(drew(dp, "IGUI_MQ_Horde_ActiveLine|17|30|4|9") and hh ~= nil and hh.title == "IGUI_MQ_Horde_MuteHud"
+        and hh.tooltip == "IGUI_MQ_Horde_MuteTip" and not drew(dp, "IGUI_MQ_Horde_ActiveBody|17|30|9"),
+        "an active horde: cleared / size, who joined, my kills; Mute alerts with its hover text")
+    st0.hordes = nil
+    MQ.PageDaily.layout(dp)
+    st0.donate = { on = true, total = 6400, target = 10000, min = 10, mine = 300, n = 42, hp = 3 }
+    W.select("weekly")
+    local wpA = W.pages.weekly
+    check(drew(wpA, "IGUI_MQ_UI_GoalTitle") and not drew(wpA, "IGUI_MQ_UI_Donate") and wpA.pool.items.donate == nil,
+        "weekly: the goal card, no donation card (it is on the Hordes page)")
+    st0.donate = nil
+    getText = gtA
+    W.select("daily")
+    check(#errors == 0, "daily / weekly redesign ran clean " .. tostring(errors[1]))
 
     T.section("client UI: per-theme quest list at the bottom of Settings")
     local function opIndex(page, s)
@@ -629,7 +743,7 @@ return function(T)
     C.state.hordes = nil
     W.select("daily")
 
-    T.section("client UI: leaderboard focus walks rank 1 -> 50 -> my row")
+    T.section("client UI: leaderboard focus walks my card -> rank 1 -> 50")
     local long = "Lena_Wanderer_of_Muldraugh_and_the_Whole_County"
     local rows50 = {}
     for r = 1, 50 do
@@ -643,12 +757,12 @@ return function(T)
     local rk = W.pages.boards.ranks
     check(rk ~= nil and rk.visible and rk._focusKind == "button" and rk.wantMouseEvents == false,
         "ranks are one focus target that lets the mouse through")
-    check(#rk.stops == 51 and rk.cursor == 1 and rk.stops[1].rank == 1 and rk.stops[2].rank == 2 and rk.stops[3].rank == 3,
-        "stops in rank order: podium 1, 2, 3 first")
+    check(#rk.stops == 51 and rk.cursor == 1 and rk.stops[1].rank == 57 and rk.stops[2].rank == 1 and rk.stops[3].rank == 2
+        and rk.stops[4].rank == 3, "stops: my card (above the podium) first, then rank 1, 2, 3")
     local fx, fy, fw, fh = rk:focusRect()
     check(fx ~= nil and fw > 0 and fh > 0, "focus ring framed on the current stop")
-    check(rk:onFocusKey(Keyboard.KEY_UP) == false, "Up on rank 1 hands focus to the previous target")
-    for _ = 1, 3 do rk:onFocusKey(Keyboard.KEY_DOWN) end
+    check(rk:onFocusKey(Keyboard.KEY_UP) == false, "Up on my card hands focus to the previous target")
+    for _ = 1, 4 do rk:onFocusKey(Keyboard.KEY_DOWN) end
     check(rk.stops[rk.cursor].rank == 4 and string.find(rk:focusLabel(), long, 1, true) ~= nil
         and string.find(rk:focusLabel(), "IGUI_MQ_UI_TitleBracket", 1, true) ~= nil,
         "the truncated long name gets its full name and title in the focus caption")
@@ -664,10 +778,12 @@ return function(T)
         steps = steps + 1
     end
     check(rk.stops[rk.cursor].rank == 50 and W.pages.boards.sp.scrolledTo == rk, "Down walks to rank 50 and scrolls to it")
-    check(rk:onFocusKey(Keyboard.KEY_DOWN) and rk.stops[rk.cursor].rank == 57, "next stop after rank 50 is my row")
-    check(rk:onFocusKey(Keyboard.KEY_DOWN) == false, "Down on my row hands focus to the next target")
+    check(rk:onFocusKey(Keyboard.KEY_DOWN) == false, "Down on rank 50 hands focus to the next target")
     check(rk:onFocusKey(Keyboard.KEY_HOME) and rk.cursor == 1 and rk:onFocusKey(Keyboard.KEY_END) and rk.cursor == 51,
         "Home / End jump to the first / last stop")
+    rk:onFocusKey(Keyboard.KEY_HOME)
+    rk:onFocusKey(Keyboard.KEY_DOWN)
+    check(rk:onFocusKey(Keyboard.KEY_UP) and rk.stops[rk.cursor].rank == 57, "Up on rank 1 goes back to my card")
     check(#errors == 0, "leaderboard with 50 rows ran clean " .. tostring(errors[1]))
 
     T.section("client UI: board states")
@@ -923,5 +1039,165 @@ return function(T)
     W.close()
     push("delta", { pins = {} })
     check(not hp:isVisible() and #errors == 0, "nothing pinned: no panel")
+
+    -- design 2026-12-12: what a draw op with text s looks like (substring; getText here is the key|args fake)
+    local function drewS(page, s)
+        for i = 1, page.canvas.n do
+            local o = page.canvas.ops[i]
+            if o.s and string.find(tostring(o.s), s, 1, true) then return o end
+        end
+        return nil
+    end
+
+    T.section("client UI: leaderboard my card above the podium; period tabs")
+    local rows10 = {}
+    for r = 1, 10 do rows10[r] = { r = r, n = "p" .. r, v = 2000 - r * 10, d = 0 } end
+    push("board", { board = "points", period = "season", status = "ok", season = { no = 3, endsAt = C.serverNow() + 86400000 },
+        at = C.serverNow(), rows = rows10, me = { r = 5, v = 1950, d = 1 }, count = 10 })
+    W.select("boards")
+    W.onTick()
+    local BPc = W.pages.boards
+    BPc.ptab, BPc.cat, BPc.boardOf = "season", nil, {}
+    MQ.PageBoards.layout(BPc)
+    MQ.PageBoards.layout(BPc)
+    local card, podium1 = drewS(BPc, "IGUI_MQ_UI_BoardMeRank"), nil
+    for i = 1, BPc.canvas.n do
+        if BPc.canvas.ops[i].s == "1" then podium1 = BPc.canvas.ops[i] end
+    end
+    check(card ~= nil and drewS(BPc, "IGUI_MQ_UI_BoardGap") ~= nil and podium1 ~= nil and card.y < podium1.y,
+        "my card (rank, gap to the one above) sits above the podium")
+    check(BPc.ranks.stops[1].rank == 5 and BPc.ranks.stops[2].rank == 1, "focus: my card, then rank 1")
+    rows10[1] = { r = 1, n = "me", v = 3000 }
+    push("board", { board = "points", period = "season", status = "ok", rows = rows10, me = { r = 1, v = 3000, d = 0 }, count = 10,
+        at = C.serverNow() })
+    MQ.PageBoards.layout(BPc)
+    check(drewS(BPc, "IGUI_MQ_UI_BoardMeRank") ~= nil and drewS(BPc, "IGUI_MQ_UI_BoardGap") == nil, "rank 1: no gap line")
+    push("board", { board = "points", period = "season", status = "ok", rows = rows10, count = 10, at = C.serverNow() })
+    MQ.PageBoards.layout(BPc)
+    check(drewS(BPc, "IGUI_MQ_UI_BoardNotRanked") ~= nil and drewS(BPc, "IGUI_MQ_UI_BoardGap") == nil
+        and BPc.ranks.stops[1].rank == 1, "not ranked: the card says so, no gap, focus starts on rank 1")
+    BPc.ptab = "total"
+    MQ.PageBoards.layout(BPc)
+    check(BPc.period == "total" and BPc.view == "board", "the Total tab switches the period")
+    BPc.ptab = "rewards"
+    MQ.PageBoards.layout(BPc)
+    check(BPc.view == "rewards", "the Season rewards tab opens the rewards view")
+    BPc.ptab = "season"
+    MQ.PageBoards.layout(BPc)
+    MQ.PageBoards.layout(BPc)
+    local cwB = BPc.sp.contentWidth
+    BPc.sp.contentWidth = function() return 180 end
+    MQ.PageBoards.layout(BPc)
+    BPc.sp.contentWidth = cwB
+    check(#errors == 0, "leaderboard card and tabs ran clean at 180 px " .. tostring(errors[1]))
+    -- the Tabs strip wider than the page (long translation, big font): a row of chips with the same ids
+    local strip = BPc.pool.items.period
+    strip.width = 2000
+    MQ.PageBoards.layout(BPc)
+    local cTotal, cSeason = BPc.pool.items["period:total"], BPc.pool.items["period:season"]
+    check(strip.visible == false and cTotal ~= nil and cTotal.visible and cSeason.active == true and cTotal.active ~= true,
+        "too wide: the strip hides, a chip per tab, the selected one lit")
+    BPc.sp.yScroll = -120
+    cTotal.onClick(cTotal.target, cTotal)
+    MQ.PageBoards.layout(BPc)
+    check(BPc.ptab == "total" and BPc.period == "total" and BPc.pool.items["period:total"].active == true
+        and BPc.sp.yScroll == 0, "a chip switches the period like the tab, lit, back at the top")
+    strip.width = 80
+    BPc.ptab = "season"
+    MQ.PageBoards.layout(BPc)
+    MQ.PageBoards.layout(BPc)
+    check(strip.visible ~= false and BPc.pool.items["period:season"].visible == false and BPc.period == "season",
+        "wide again: the strip back, the chips gone")
+
+    T.section("client UI: achievement filters; records error")
+    W.select("achievements")
+    W.onTick()
+    local APf = W.pages.achievements
+    for _, f in ipairs({ "up", "pinned", "all" }) do
+        MQ.PageAchievements.onFilter(APf, { internal = f })
+        MQ.PageAchievements.layout(APf)
+    end
+    push("delta", { pins = {} })
+    MQ.PageAchievements.onFilter(APf, { internal = "pinned" })
+    MQ.PageAchievements.layout(APf)
+    check(drewS(APf, "IGUI_MQ_UI_AchFilterNone") ~= nil, "Tracking with nothing pinned: the filter's empty line")
+    MQ.PageAchievements.onFilter(APf, { internal = "all" })
+    -- "Can level up": a tier left, but never a hidden one still locked (it would tell what is there to progress)
+    local PA = MQ.PageAchievements
+    local aT = { tiers = { 10, 50 }, pts = { 5, 10 } }
+    local aH = { tiers = { 10, 50 }, pts = { 5, 10 }, hidden = true }
+    check(PA.passes("up", aT, PA.model(aT, 0, { total = 4 })) and PA.passes("up", aT, PA.model(aT, 1, nil))
+        and not PA.passes("up", aT, PA.model(aT, 2, nil)) and not PA.passes("up", aH, PA.model(aH, 0, { total = 9 }))
+        and PA.passes("up", aH, PA.model(aH, 1, nil)),
+        "up: locked and half-way pass, maxed out, a hidden one only once unlocked")
+    local recSave = C.records
+    C.records, C.recordsError = nil, "NO_REPLY"
+    MQ.PageAchievements.layout(APf)
+    check(drewS(APf, "IGUI_MQ_UI_RecordsError") ~= nil and APf.pool.items.recordsRetry.visible,
+        "records failed: an error line and a Refresh button (the cards still draw)")
+    -- a refresh failed while older records are in: the error and Refresh above, the cards still read the older ones
+    C.records, C.recordsError = recSave, "NO_REPLY"
+    MQ.PageAchievements.layout(APf)
+    local errOp = drewS(APf, "IGUI_MQ_UI_RecordsError")
+    local retry = APf.pool.items.recordsRetry
+    local seen, after, below = false, 0, true   -- every text drawn after the error line: the cards, under Refresh
+    for i = 1, APf.canvas.n do
+        local o = APf.canvas.ops[i]
+        if seen and o.s ~= nil then after, below = after + 1, below and o.y >= retry.y + retry.height end
+        seen = seen or o == errOp
+    end
+    check(recSave ~= nil and errOp ~= nil and retry.visible and retry.y + 1 > errOp.y and after >= 1 and below,
+        "a failed refresh with older records: the error line and Refresh, the older cards under them")
+    C.records, C.recordsError = recSave, nil
+    check(#errors == 0, "achievement filters ran clean " .. tostring(errors[1]))
+
+    T.section("client UI: settings draft survives a page switch")
+    W.select("settings")
+    W.onTick()
+    local SPd = W.pages.settings
+    SPd.draft = { "combat" }
+    W.select("daily")
+    W.onTick()
+    W.select("settings")
+    W.onTick()
+    check(SPd.draft ~= nil and drewS(SPd, "IGUI_MQ_UI_PrefsDirty") ~= nil, "the draft stays after a page switch, marked not applied")
+    SPd.draft = {}
+    for _, v in ipairs(C.state.prefs or {}) do SPd.draft[#SPd.draft + 1] = v end
+    MQ.PageSettings.layout(SPd)
+    check(SPd.draft == nil and drewS(SPd, "IGUI_MQ_UI_PrefsDirty") == nil, "a draft equal to the server's is dropped")
+    W.select("settings", "prefs")
+    check(SPd.anchors and SPd.anchors.prefs ~= nil, "the prefs anchor is marked")
+    check(#errors == 0, "settings draft ran clean " .. tostring(errors[1]))
+
+    T.section("client UI: chip and tag (design 2026-12-12: state is text, a chip is something to press)")
+    local cvc = { UI = SPd.UI, theme = SPd.theme }
+    local bc = D.begin(cvc)
+    bc:chip(0, 0, "x", "accent", nil)
+    local kinds = {}
+    for i = 1, cvc.n do kinds[cvc.ops[i].k] = (kinds[cvc.ops[i].k] or 0) + 1 end
+    check(kinds[2] == 1 and kinds[1] == nil and kinds[3] == 1, "an unfilled chip: an outline and its text, no fill")
+    bc = D.begin(cvc)
+    bc:chip(0, 0, "x", "accent", true)
+    kinds = {}
+    for i = 1, cvc.n do kinds[cvc.ops[i].k] = (kinds[cvc.ops[i].k] or 0) + 1 end
+    check(kinds[1] == 1 and kinds[2] == nil, "a filled chip (the event multiplier): a tint, no outline")
+    bc = D.begin(cvc)
+    bc:tag(5, 10, "x", "textMuted")
+    check(cvc.n == 1 and cvc.ops[1].k == 3 and cvc.ops[1].y == 13, "a tag: plain text on the chip baseline, nothing around it")
+    -- today card: weekday labels wider than a column (TR at the largest font, the narrowest window) step down
+    local function weekdayY(w)
+        local cv = { UI = SPd.UI, theme = SPd.theme }
+        MQ.PageDaily.today(D.begin(cv), SPd, 0, 0, w, { day = {}, streak = {} })
+        local y = {}
+        for i = 1, cv.n do
+            local d = cv.ops[i].s and string.match(tostring(cv.ops[i].s), "^IGUI_MQ_UI_Weekday_(%d)$")
+            if d then y[tonumber(d)] = cv.ops[i].y end
+        end
+        return y
+    end
+    local lw = D.textW(getText("IGUI_MQ_UI_Weekday_3"), nil)
+    local yw, yn = weekdayY(7 * (lw + 8) + 400), weekdayY(math.floor(7 * lw * 0.7))
+    check(yw[1] ~= nil and yw[1] == yw[2] and yn[1] ~= nil and yn[2] > yn[1] and yn[3] == yn[1],
+        "weekday labels: one line when the columns fit them, every second one a line lower when squeezed")
     MinidoracatUI = nil
 end

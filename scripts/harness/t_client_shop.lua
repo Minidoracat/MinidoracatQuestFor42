@@ -60,7 +60,12 @@ return function(T)
         Button = { new = function(opts) local b = button(opts); b.target, b.onclick, b.style = opts.target, opts.onClick, opts.style; return b end },
         TextField = { new = widget({ getText = function(self) return self.text or "" end, setText = function(self, s) self.text = s end,
             focus = function() end }) },
-        ScrollPanel = { new = widget({ contentWidth = function(self) return self.width - 12 end, _scrollPanel = true }) },
+        ScrollPanel = { new = widget({ contentWidth = function(self) return self.width - 12 end, _scrollPanel = true,
+            setScrollHeight = function(self, h) self.scrollH = h end, setYScroll = function(self, y) self.yScroll = y end,
+            getYScroll = function(self) return self.yScroll or 0 end }) },
+        -- the framework Tabs (Draw.tabs): 80 px wide unless given, so it fits
+        Tabs = { new = widget({ setSelected = function(self, id) self.selected = id end,
+            setItemVisible = function(self, id, v) self.shown = self.shown or {}; self.shown[id] = v end }) },
         Window = { new = widget({ contentTop = function() return 24 end, setTitle = function(self, t) self.title = t end,
             close = function(self) self.visible = false end }) },
         Dialog = { show = function(opts) dialogs[#dialogs + 1] = opts end },
@@ -192,7 +197,8 @@ return function(T)
     check(lastSent().args.at == now - 1000 and lastSent().args.seq == C.spendSeq(), "a paid swap names the quest shown and the state's spendSeq")
     T.advance(10000)
     T.tick(6)
-    check(toasts[#toasts].message == "IGUI_MQ_UI_ExNoReply" and dp.swapRid == nil, "no reply: says so")
+    check(toasts[#toasts].title == "IGUI_MQ_UI_SpendNoReply" and toasts[#toasts].message == "IGUI_MQ_UI_SpendNoReplyBody"
+        and dp.swapRid == nil, "no reply: says the result is not known and what to check")
     local dn, sn = #dialogs, #T.clientSent
     press(s1)
     check(#dialogs == dn + 1 and #T.clientSent == sn, "pressed again: the question again, nothing sent by itself")
@@ -295,24 +301,47 @@ return function(T)
     check(PE.shown(), "point titles on: the page shows")
     catalog(SHOP)
     local ep = newPage()
-    local selected = nil
+    local selected, anchor = nil, nil
     local realSelect = W.select
-    W.select = function(id) selected = id end
+    W.select = function(id, a) selected, anchor = id, a end
     state({ balance = 2760, titles = { "spend_1" }, title = "spend_1", hordes = { on = true, paid = { on = true, tiers = oneTier() } },
         exchange = { available = true, enabled = true, rate = 1, perDay = 100, used = 0, min = 10, queued = 20, hist = {} } })
     PE.layout(ep)
     local primary = 0
     for _, b in pairs(ep.pool.items) do if b.visible ~= false and b.style == "primary" then primary = primary + 1 end end
-    check(btn(ep, "useSwap") and btn(ep, "useShield") and btn(ep, "useHorde") and btn(ep, "exchange")
-        and btn(ep, "exchange").style == "primary" and primary == 1, "uses: one row each, Exchange... the page's only primary button")
+    check(btn(ep, "useSwap") and btn(ep, "shieldBuy") == nil and btn(ep, "useHorde") and btn(ep, "exchange")
+        and btn(ep, "exchange").style == "primary" and primary == 1,
+        "uses: one row each (no shield on sale: no shield card), Exchange... the page's only primary button")
+    check(drew(ep, "IGUI_MQ_UI_UsesHere") and drew(ep, "IGUI_MQ_UI_UsesElsewhere") and drew(ep, "IGUI_MQ_UI_UseTitles")
+        and drew(ep, "IGUI_MQ_UI_UsesJumpNote") and not drew(ep, "IGUI_MQ_UI_UsesEmpty") and ep.pool.items.tabs.shown.titles == true,
+        "two groups: here, then on their own page; the titles row; the jump note; the titles tab shown")
     check(drew(ep, "IGUI_MQ_UI_PointsSpendNote") and drew(ep, "IGUI_MQ_UI_ExQueuedNote|20"), "balance note; the queued points note")
     press(btn(ep, "useHorde"))
-    local toHordes = selected
+    local toHordes, hordesAt = selected, anchor
     press(btn(ep, "useSwap"))
-    check(toHordes == "hordes" and selected == "daily", "the go buttons open their page through Window.select")
+    check(toHordes == "hordes" and hordesAt == "fund" and selected == "daily" and anchor == "quests",
+        "the go buttons open their page at its anchor through Window.select")
+    press(btn(ep, "useTitles"))
+    PE.layout(ep)
+    check(ep.tab == "titles" and drew(ep, "IGUI_MQ_UI_ShopTitles") and btn(ep, "useSwap") == nil,
+        "the titles row switches to the Titles and colours tab")
     check(btn(ep, "tb:spend_1") == nil and btn(ep, "tw:spend_1") == nil and drew(ep, "IGUI_MQ_UI_TitleWorn"), "owned and worn: In use")
-    check(btn(ep, "tb:spend_2") ~= nil and btn(ep, "tb:s2_patron") ~= nil and drew(ep, "IGUI_MQ_UI_TitleSeasonOnly|"),
-        "affordable: Get this title; this season's patron says season only")
+    check(btn(ep, "tb:spend_2") ~= nil and btn(ep, "tb:spend_2").opts.title == "IGUI_MQ_UI_TitleBuyFor|2,000"
+        and btn(ep, "tb:s2_patron") ~= nil and drew(ep, "IGUI_MQ_UI_TitleSeasonOnly|"),
+        "affordable: Get this title for its price; this season's patron says season only")
+    local function seasonNote(p)
+        for i = 1, p.canvas.n do
+            local o = p.canvas.ops[i]
+            if type(o.s) == "string" and string.find(o.s, "IGUI_MQ_UI_TitleSeasonOnly|", 1, true) then return o end
+        end
+    end
+    local wideEp = newPage(1100)
+    wideEp.tab = "titles"
+    PE.layout(wideEp)
+    local patron, noteW, noteN = btn(wideEp, "tb:s2_patron"), seasonNote(wideEp), seasonNote(ep)
+    check(noteW ~= nil and noteW.y >= patron.y + patron.height and noteW.y < patron.y + patron.height + 12
+        and noteN ~= nil and noteN.y < btn(ep, "tb:s2_patron").y,
+        "the season-only note: right under its button (design 2026-12-12); actions under the names: under the name")
     check(btn(ep, "tb:spend_3") == nil and drew(ep, "IGUI_MQ_UI_PointsShort|740") and drew(ep, "IGUI_MQ_UI_PointsShort|2,240"),
         "too dear: no button, how many points short")
     press(btn(ep, "tb:spend_2"))
@@ -327,12 +356,41 @@ return function(T)
     state({ balance = 2760, titles = { "spend_1" } })
     PE.layout(ep)
     local wear = btn(ep, "tw:spend_1")
-    check(wear ~= nil and btn(ep, "exchange") == nil, "owned, not worn: Wear; no exchange row when exchange is off")
+    check(wear ~= nil, "owned, not worn: Wear")
     press(wear)
     check(lastSent().command == "title" and lastSent().args.id == "spend_1" and lastSent().args.seq == nil,
         "Wear sends title { id }: wearing is not a spend (no seq)")
     settle(ep)
+    ep.tab = "uses"
+    PE.layout(ep)
+    check(btn(ep, "exchange") == nil, "no exchange row when exchange is off")
+    ep.tab = "log"
+    PE.layout(ep)
     check(drew(ep, "IGUI_MQ_UI_PointsLogEmpty") and boxesClosed(ep), "no history: the empty line; every list box closed")
+    ep.want = "log"
+    ep.tab = "uses"
+    PE.layout(ep)
+    ep.want = nil
+    check(ep.tab == "log" and ep.anchors.log ~= nil, "opened for the log tab: that tab, its anchor marked")
+    catalog({ swap = { enabled = false }, shield = { enabled = false }, titles = SHOP.titles, color = { enabled = false } })
+    state({})
+    ep.tab = "uses"
+    PE.layout(ep)
+    check(drew(ep, "IGUI_MQ_UI_UseTitlesSubT|1,000") and not drew(ep, "IGUI_MQ_UI_UsesEmpty") and not drew(ep, "IGUI_MQ_UI_UsesJumpNote")
+        and ep.pool.items.tabs.shown.titles == true, "only point titles on: the titles row, no 'nothing to use', the titles tab")
+    catalog(SHOP)
+    state({ balance = 5000, shield = 0, shieldLeft = 1, donate = { on = true, target = 10000 },
+        hordes = { on = true, paid = { on = true, tiers = oneTier() }, fund = { pts = 600, total = 350, state = "open" } } })
+    PE.layout(ep)
+    check(drew(ep, "IGUI_MQ_UI_UseHordeOpen|600|350|600"), "a fund gathering: the horde row says how far it is")
+    press(btn(ep, "useDonate"))
+    check(selected == "hordes" and anchor == "donate", "the donation row opens the Hordes page at its donation card")
+    local sent, asked = #T.clientSent, #dialogs
+    press(btn(ep, "shieldBuy"))
+    check(#dialogs == asked + 1 and #T.clientSent == sent, "a shield bought right here asks first, sends nothing yet")
+    answer(false)
+    check(#T.clientSent == sent, "No sends nothing")
+    settle(ep)
     W.select = realSelect
 
     T.section("points uses: the merged history")
@@ -345,13 +403,15 @@ return function(T)
     check(sorted and log[1].spent == spent[1] and log[2].ex == hist[1] and log[10].ex == hist[5],
         "exchanges and spends merged newest first, 10 at most (the 3 oldest dropped)")
     state({ exchange = { available = false, hist = hist }, spent = spent, titles = {} })
+    ep.tab = "log"
     PE.layout(ep)
     check(drew(ep, "IGUI_MQ_UI_LogSwap") and drew(ep, "+150") and drew(ep, "-50") and drew(ep, "IGUI_MQ_UI_ExQueued")
         and drew(ep, "IGUI_MQ_UI_LogExchange|10"), "rows: spends and refunds with their sign, exchanges with their state")
     catalog(OFF)
+    ep.tab = "uses"
     PE.layout(ep)
-    check(drew(ep, "IGUI_MQ_UI_UsesEmpty") and not drew(ep, "IGUI_MQ_UI_ShopTitles") and boxesClosed(ep),
-        "every use off, history only: the uses box says none, no title list; boxes closed")
+    check(drew(ep, "IGUI_MQ_UI_UsesEmpty") and not drew(ep, "IGUI_MQ_UI_ShopTitles") and ep.pool.items.tabs.shown.titles == false
+        and boxesClosed(ep), "every use off, history only: the uses box says none, no titles tab; boxes closed")
     catalog(SHOP)
 
     T.section("points uses: title sources and My titles")
@@ -387,8 +447,9 @@ return function(T)
     local pb = btn(hp, "pledge")
     check(pb ~= nil and pb.opts.title == "IGUI_MQ_UI_FundStart" and drew(hp, "IGUI_MQ_UI_FundLeftToday|1")
         and drew(hp, "IGUI_MQ_UI_FundIdle|600|15|300"), "no fund: hordes left today, the rule with the most it pays, Start a fund...")
-    check(not drew(hp, "IGUI_MQ_UI_FundIdleTiers") and not drew(hp, "IGUI_MQ_UI_FundTier") and not drew(hp, "IGUI_MQ_UI_FundBack"),
-        "one tier, nothing given back: no difficulty and no share-back line, as before")
+    check(not drew(hp, "IGUI_MQ_UI_FundIdleTiers") and not drew(hp, "IGUI_MQ_UI_FundTier") and not drew(hp, "IGUI_MQ_UI_FundRuleBack")
+        and drew(hp, "IGUI_MQ_UI_FundRuleShort") and drew(hp, "IGUI_MQ_UI_FundRuleFull"),
+        "one tier, nothing given back: no difficulty, the two rules and no share-back rule")
     paid.tiers = oneTier(600, 200)
     state({ hordes = { on = true, paid = paid } })
     PH.layout(hp)
@@ -419,9 +480,10 @@ return function(T)
     state({ hordes = { on = true, paid = { on = true, tiers = oneTier(700), minPledge = 50, left = 1 }, fund = fund } })
     PH.layout(hp)
     pb = btn(hp, "pledge")
-    check(pb ~= nil and pb.opts.title == "IGUI_MQ_UI_FundPledge" and drew(hp, "IGUI_MQ_UI_FundOpen")
-        and drew(hp, "IGUI_MQ_UI_FundProgress|450|600") and drew(hp, "IGUI_MQ_UI_FundOpenBody|3|150") and drew(hp, "IGUI_MQ_UI_FundExpires|")
-        and not drew(hp, "IGUI_MQ_UI_FundTier"), "fund open: progress of the fund's own target, sponsors and mine, when it ends, Sponsor...")
+    check(pb ~= nil and pb.opts.title == "IGUI_MQ_UI_FundPledge" and drew(hp, "IGUI_MQ_UI_FundOpenIn|" .. D.duration(12 * 60000))
+        and drew(hp, "IGUI_MQ_UI_FundProgress|450|600") and drew(hp, "IGUI_MQ_UI_FundMine|3|150") and drew(hp, "IGUI_MQ_UI_FundRuleShort")
+        and drew(hp, "IGUI_MQ_UI_FundRuleFull") and not drew(hp, "IGUI_MQ_UI_FundTier"),
+        "fund open: when it ends, progress of the fund's own target, sponsors and mine, the rules, Sponsor...")
     press(pb)
     local fill = X.pool.items.fill
     check(X.win.title == "IGUI_MQ_UI_FundPledgeTitle" and fill ~= nil and fill.visible ~= false and fill.opts.title == "IGUI_MQ_UI_FundFill|150",
@@ -471,7 +533,7 @@ return function(T)
     local paid3 = { on = true, tiers = THREE, minPledge = 50, rewardPct = 50, backPct = 10, leadMin = 15, left = 1 }
     state({ balance = 3000, hordes = { on = true, paid = paid3 } })
     PH.layout(hp)
-    check(drew(hp, "IGUI_MQ_UI_FundIdleTiers|600|2,500|15") and drew(hp, "IGUI_MQ_UI_FundBack|10") and not drew(hp, "IGUI_MQ_UI_FundIdle|"),
+    check(drew(hp, "IGUI_MQ_UI_FundIdleTiers|600|2,500|15") and drew(hp, "IGUI_MQ_UI_FundRuleBack|10") and not drew(hp, "IGUI_MQ_UI_FundIdle|"),
         "2+ tiers: the price range instead of one price; the share back on a clear")
     press(btn(hp, "pledge"))
     local cv = { canvas = X.canvas }
@@ -495,8 +557,20 @@ return function(T)
     local fund2 = { total = 300, pts = 1200, n = 1, mine = 300, expireAt = now + 20 * 60000, state = "open", tier = 2, name = "hard", hp = 2 }
     state({ balance = 3000, hordes = { on = true, paid = paid3, fund = fund2 } })
     PH.layout(hp)
-    check(drew(hp, "IGUI_MQ_UI_FundTierHp|IGUI_MQ_Tier_hard|2") and drew(hp, "IGUI_MQ_UI_FundProgress|300|1,200"),
-        "an open fund names its difficulty and toughness")
+    check(drew(hp, "IGUI_MQ_UI_FundTierHp|IGUI_MQ_Tier_hard|2") and drew(hp, "IGUI_MQ_UI_FundProgress|300|1,200")
+        and drew(hp, "IGUI_MQ_UI_FundRuleBack|10"), "an open fund names its difficulty and toughness; no share back of its own: today's")
+    fund2.backPct = 20
+    state({ balance = 3000, hordes = { on = true, paid = paid3, fund = fund2 } })
+    PH.layout(hp)
+    check(drew(hp, "IGUI_MQ_UI_FundRuleBack|20") and not drew(hp, "IGUI_MQ_UI_FundRuleBack|10"),
+        "an open fund settles with the share back copied when it opened, not today's setting")
+    fund2.backPct = 0
+    state({ balance = 3000, hordes = { on = true, paid = paid3, fund = fund2 } })
+    PH.layout(hp)
+    check(not drew(hp, "IGUI_MQ_UI_FundRuleBack") and drew(hp, "IGUI_MQ_UI_FundRuleFull"), "a share back of 0: no third rule")
+    fund2.backPct = nil
+    state({ balance = 3000, hordes = { on = true, paid = paid3, fund = fund2 } })
+    PH.layout(hp)
     press(btn(hp, "pledge"))
     check(drew(cv, "IGUI_MQ_UI_FundTier|IGUI_MQ_Tier_hard") and X.pool.items.tier1.visible == false,
         "joining an open fund: its tier only, nothing to pick")
@@ -513,19 +587,25 @@ return function(T)
     local q3 = C.pledgeQuote({ points = { balance = 500 }, hordes = { paid = paid3 } }, "100", 9)
     check(q3.tier == 3 and q3.target == 2500, "a tier past the list is kept within it")
 
-    T.section("points uses: the server-wide donation on the weekly page")
-    local PW, DX = MQ.PageWeekly, MQ.DonateDialog
-    local wp = newPage()
+    T.section("points uses: the server-wide donation on the Hordes page")
+    local DX = MQ.DonateDialog
+    local function exact(p, s)
+        for i = 1, p.canvas.n do if p.canvas.ops[i].s == s then return true end end
+        return false
+    end
     state({ donate = { on = false, total = 0, target = 10000, min = 10, mine = 0, n = 0, hp = 3 } })
-    PW.layout(wp)
-    check(not drew(wp, "IGUI_MQ_UI_Donate") and btn(wp, "donate") == nil, "off: no donation card")
+    PH.layout(hp)
+    check(not PH.shown() and not drew(hp, "IGUI_MQ_UI_Donate") and btn(hp, "donate") == nil and not drew(hp, "IGUI_MQ_UI_HordeSpend"),
+        "off, no horde booked, no hordes: no Hordes page, no donation card")
     state({ balance = 1240, donate = { on = true, total = 6400, target = 10000, min = 10, mine = 300, n = 42, hp = 3 } })
-    PW.layout(wp)
-    check(drew(wp, "IGUI_MQ_UI_DonateGoal|10,000|IGUI_MQ_UI_Weekday_6|21:00") and drew(wp, "IGUI_MQ_UI_Progress|6,400|10,000")
-        and drew(wp, "IGUI_MQ_UI_DonateMine|300") and drew(wp, "IGUI_MQ_UI_DonateHp|3") and drew(wp, "IGUI_MQ_UI_DonateKeep")
-        and btn(wp, "donate") and btn(wp, "donate").opts.title == "IGUI_MQ_UI_DonateOpen" and not drew(wp, "IGUI_MQ_UI_DonateFull"),
-        "the card: target and when, the total, my share, toughness, it stays for next week, Donate...")
-    press(btn(wp, "donate"))
+    PH.layout(hp)
+    check(PH.shown() and btn(hp, "pledge") == nil and not exact(hp, "IGUI_MQ_UI_Fund") and exact(hp, "IGUI_MQ_UI_Donate"),
+        "only the donation on: the Hordes page shows, the donation card without the Sponsor card")
+    check(drew(hp, "IGUI_MQ_UI_DonateGoal|10,000|IGUI_MQ_UI_Weekday_6|21:00") and drew(hp, "IGUI_MQ_UI_FundProgress|6,400|10,000")
+        and drew(hp, "IGUI_MQ_UI_DonateMine|300") and drew(hp, "IGUI_MQ_UI_DonateHp|3") and drew(hp, "IGUI_MQ_UI_DonateRule")
+        and btn(hp, "donate") and btn(hp, "donate").opts.title == "IGUI_MQ_UI_DonateOpen" and not drew(hp, "IGUI_MQ_UI_DonateBooked"),
+        "the card: target and when, the total, my share, toughness, given points stay, Donate...")
+    press(btn(hp, "donate"))
     local dc = { canvas = DX.canvas }
     check(DX.visible() and DX.text == "100" and drew(dc, "IGUI_MQ_UI_DonateGot|6,400|10,000") and drew(dc, "IGUI_MQ_UI_DonateHint|10|1,240|1,140"),
         "the amount dialog: 100 to start, where it stands, the balance before and after")
@@ -542,28 +622,108 @@ return function(T)
     local dn = #T.clientSent
     press(DX.pool.items.submit)
     DX.close()
-    press(btn(wp, "donate"))
+    press(btn(hp, "donate"))
     press(DX.pool.items.submit)
     check(#T.clientSent == dn and DX.pool.items.submit.enabled == false, "one confirmation, one request: nothing more while it waits")
     push("result", { ok = true, command = "donate", requestId = lastSent().args.requestId, n = 250 })
     check(not DX.visible() and toasts[#toasts].message == "IGUI_MQ_UI_Donated|250", "the reply closes it: what was given")
-    press(btn(wp, "donate"))
+    press(btn(hp, "donate"))
     press(DX.pool.items.submit)
     push("result", { ok = false, code = "PRICE_CHANGED", command = "donate", requestId = lastSent().args.requestId })
     check(DX.visible() and toasts[#toasts].message == "IGUI_MQ_Code_PRICE_CHANGED", "a refusal says why and keeps it open")
+    local dn2 = #T.clientSent
+    press(DX.pool.items.submit)
+    check(#T.clientSent == dn2 + 1 and lastSent().command == "donate", "tried again: one more request")
+    push("result", { ok = false, code = "NO_REPLY", command = "donate", requestId = lastSent().args.requestId })
+    check(toasts[#toasts].title == "IGUI_MQ_UI_SpendNoReply" and toasts[#toasts].message == "IGUI_MQ_UI_SpendNoReplyBody",
+        "no reply: the spend may have gone through, look at the balance (not a plain error)")
     DX.close()
     state({ balance = 5, donate = { on = true, total = 6400, target = 10000, min = 10, mine = 0, n = 42, hp = 1 } })
-    PW.layout(wp)
-    check(btn(wp, "donate") == nil and drew(wp, "IGUI_MQ_UI_PointsShort|5") and not drew(wp, "IGUI_MQ_UI_DonateHp"),
+    PH.layout(hp)
+    check(btn(hp, "donate") == nil and drew(hp, "IGUI_MQ_UI_PointsShort|5") and not drew(hp, "IGUI_MQ_UI_DonateHp"),
         "less than the least: no button, how many short; toughness x1 is not mentioned")
-    state({ donate = { on = true, total = 1150, target = 10000, min = 10, mine = 0, n = 0, hp = 3, hordeAt = now + 3 * 86400000,
+    local at = now + 3 * 86400000
+    state({ balance = 1240, donate = { on = true, total = 1150, target = 10000, min = 10, mine = 0, n = 0, hp = 3, hordeAt = at,
         last = { round = 1, n = 142, at = now } } })
-    PW.layout(wp)
-    check(drew(wp, "IGUI_MQ_UI_DonateFull") and drew(wp, "IGUI_MQ_UI_DonateAt|") and drew(wp, "IGUI_MQ_UI_DonateDoneBody|142|1,150")
-        and not drew(wp, "IGUI_MQ_UI_Progress|1,150") and btn(wp, "donate") ~= nil, "full: when the extra horde comes, the donations, what counts next")
+    PH.layout(hp)
+    check(drew(hp, "IGUI_MQ_UI_DonateBooked|" .. D.dateTime(at)) and drew(hp, "IGUI_MQ_UI_DonateHp|3") and drew(hp, "IGUI_MQ_UI_DonateNext")
+        and drew(hp, "IGUI_MQ_UI_FundProgress|1,150|10,000") and btn(hp, "donate") ~= nil
+        and btn(hp, "donate").opts.title == "IGUI_MQ_UI_DonateOpenNext",
+        "booked: when its horde comes and how tough, then the next round's progress, Donate to the next round...")
+    press(btn(hp, "donate"))
+    check(DX.win.title == "IGUI_MQ_UI_DonateTitleNext" and drew(dc, "IGUI_MQ_UI_DonateGotNext|" .. D.dateTime(at) .. "|1,150|10,000"),
+        "the dialog while one is booked: titled for the next round, the booked horde comes first")
+    DX.close()
     state({ donate = { on = false, total = 0, target = 10000, min = 10, mine = 0, n = 0, hp = 3, hordeAt = now + 86400000 } })
-    PW.layout(wp)
-    check(drew(wp, "IGUI_MQ_UI_DonateAt|") and btn(wp, "donate") == nil, "switched off with its horde still to come: the card, no button")
+    PH.layout(hp)
+    check(PH.shown() and drew(hp, "IGUI_MQ_UI_DonateBooked|") and btn(hp, "donate") == nil and not drew(hp, "IGUI_MQ_UI_DonateNext"),
+        "switched off with its horde still to come: that horde, no next round, no button")
+
+    -- both cards: side by side when wide, stacked when narrow; W.select(page, anchor) scrolls to each
+    local both = { balance = 1240, hordes = { on = true, paid = paid3 },
+        donate = { on = true, total = 6400, target = 10000, min = 10, mine = 0, n = 2, hp = 1 } }
+    state(both)
+    local wide = newPage(900)
+    -- no onShow: its records request answers at once in SP and relayouts the whole (fake) window
+    wide.id, wide.spec = "hordes", setmetatable({ onShow = function() end }, { __index = PH.spec })
+    wide.canvas.getHeight = function(self) return self.height or 0 end   -- D.jump reads it; this file's fake Base has none
+    local saveW = { win = W.win, pages = W.pages, current = W.current, nav = W.nav, navAdmin = W.navAdmin }
+    local navFake = { setSelected = function() end }
+    W.win, W.pages, W.current, W.nav, W.navAdmin = { isVisible = function() return true end }, { hordes = wide }, "hordes", navFake, navFake
+    W.select("hordes", nil)
+    local wpb, wdb = btn(wide, "pledge"), btn(wide, "donate")
+    check(wpb ~= nil and wdb ~= nil and wpb.y == wdb.y and wdb.x > wpb.x and wide.anchors.fund == wide.anchors.donate,
+        "wide: the two cards side by side, their buttons on one line")
+    for _, a in ipairs({ "fund", "donate" }) do
+        wide.sp.yScroll = nil
+        W.select("hordes", a)
+        local y = wide.anchors and wide.anchors[a]
+        check(y ~= nil and wide.sp.yScroll == -math.max(0, y - D.PAD), "W.select('hordes', '" .. a .. "') scrolls to its card")
+    end
+    -- records still on the way: the page is short and the jump clamped; jump again once they are in, unless the
+    -- player scrolled since
+    local recKeep, errKeep, setY = C.records, C.recordsError, wide.sp.setYScroll
+    local recIn = recKeep or { stats = {}, hordes = {} }
+    local jumps = 0
+    wide.sp.setYScroll = function(self, y) self.yScroll = y; jumps = jumps + 1 end
+    C.records, C.recordsError = nil, nil
+    W.select("hordes", "donate")
+    check(type(wide.jumpLater) == "table" and wide.jumpLater.anchor == "donate" and jumps == 1,
+        "a jump before the records came: kept for when they come")
+    C.records = recIn
+    W.layoutPage(wide)
+    check(wide.jumpLater == nil and jumps == 2 and wide.sp.yScroll == -math.max(0, wide.anchors.donate - D.PAD),
+        "the records came: the relayout jumps to the card again")
+    W.layoutPage(wide)
+    check(jumps == 2, "no second jump on the next relayout")
+    W.select("hordes", "donate")
+    check(wide.jumpLater == nil and jumps == 3, "records already in: one jump, nothing kept")
+    C.records = nil
+    W.select("hordes", "donate")
+    wide.sp.yScroll = 40   -- the player scrolled while waiting
+    C.records = recIn
+    W.layoutPage(wide)
+    check(jumps == 4 and wide.sp.yScroll == 40 and wide.jumpLater == nil, "scrolled while waiting: no jump back")
+    C.records, C.recordsError, wide.sp.setYScroll = recKeep, errKeep, setY
+    -- the keyboard focus ring follows the jump (else the Focus engine scrolls to the same-index control)
+    local focusKeep, refocused, kb = wide.UI.Focus, nil, true
+    wide.UI.Focus = { focused = function() return "the button pressed" end, isKeyboardFocused = function() return kb end,
+        refocus = function(c) refocused = c; return true end }
+    W.select("hordes", "donate")
+    local toDonate = refocused
+    refocused = nil
+    W.select("hordes", "fund")
+    local toFund = refocused
+    refocused, kb = nil, false
+    W.select("hordes", "donate")
+    wide.UI.Focus = focusKeep
+    check(toDonate == btn(wide, "donate") and toFund == btn(wide, "pledge") and refocused == nil,
+        "keyboard: the focus goes to the card's button (the right card for donate); the mouse: left alone")
+    W.win, W.pages, W.current, W.nav, W.navAdmin = saveW.win, saveW.pages, saveW.current, saveW.nav, saveW.navAdmin
+    local narrow = newPage(500)
+    PH.layout(narrow)
+    check(narrow.anchors.donate > narrow.anchors.fund and btn(narrow, "donate").y > btn(narrow, "pledge").y,
+        "narrow: the donation card under the Sponsor card")
     local dq = C.donateQuote({ points = { balance = 50 }, donate = { on = true, target = 10000, min = 10 } }, "5")
     local dq2 = C.donateQuote({ points = { balance = 50 }, donate = { on = false, target = 10000, min = 10 } }, "20")
     check(dq.reason == "DONATE_MIN" and dq2.reason == "DONATE_OFF" and dq.dflt == 50, "donate quote: under the least, off; default = balance")

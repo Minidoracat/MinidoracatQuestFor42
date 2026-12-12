@@ -427,10 +427,20 @@ end
 -- args.seq is taken as the question opens (Client.spendSeq): what goes out on yes is the request for the screen the
 -- question was asked on. A state that came while it was open makes that request STALE; the player asks again.
 
+-- a spend that failed: why; for NO_REPLY (no answer in time, the server may still have taken it) what to look at
+-- before trying again. Never resent by itself: a second request could pay twice (points.md)
+function D.spendFail(r)
+    if r.code == "NO_REPLY" then
+        D.toast(getText("IGUI_MQ_UI_SpendNoReply"), getText("IGUI_MQ_UI_SpendNoReplyBody"), nil)
+    else
+        D.toast(D.codeText(r.code), "", nil)
+    end
+end
+
 local function spendReply(page, ridKey)
     return function(r)
         page[ridKey] = nil
-        if not r.ok then D.toast(r.code == "NO_REPLY" and getText("IGUI_MQ_UI_ExNoReply") or D.codeText(r.code), "", nil) end
+        if not r.ok then D.spendFail(r) end
         page.dirty = true
     end
 end
@@ -520,7 +530,8 @@ local function canvasRender(self)
             local t = tips[i]
             if mx >= t.x and mx < t.x + t.w and my >= t.y and my < t.y + t.h then
                 local w = t.tw + 12
-                local x = math.min(mx + 12, self.width - w)
+                -- kept on the screen: on the tracker panel at the left edge a text wider than the panel starts left of it
+                local x = math.max(math.min(mx + 12, self.width - w), -self:getAbsoluteX())
                 local y = t.y + t.h
                 self:drawRect(x, y, w, t.th + 6, 0.95, 0.05, 0.05, 0.05)
                 self:drawRectBorder(x, y, w, t.th + 6, 1, 0.4, 0.4, 0.4)
@@ -620,20 +631,31 @@ D.CHIP_PADX = 8
 function D.chipH() return D.fontH(UIFont.Small) + 6 end
 function D.chipW(s) return D.textW(s, UIFont.Small) + 2 * D.CHIP_PADX end
 
--- static (non-clickable) chip: pill outline + text in the same color; returns width
+-- static (non-clickable) chip; returns width. filled: a tinted pill without a frame (multiplier, tier badge, MVP);
+-- else a pill outline (only the tracker panel's category tags; in the window a frame means clickable, design
+-- 2026-12-12, so window pages use B:tag for state text)
 function B:chip(x, y, s, token, filled)
     local w, h = D.chipW(s), D.chipH()
     local c = self:col(token)
-    if filled then self:fill(x, y, w, h, { r = c.r, g = c.g, b = c.b, a = 0.18 }, "pill") end
-    self:border(x, y, w, h, c, "pill")
-    self:text(x + D.CHIP_PADX, y + 3, s, c)
+    if filled then
+        self:fill(x, y, w, h, { r = c.r, g = c.g, b = c.b, a = 0.18 }, "pill")
+    else
+        self:border(x, y, w, h, c, "pill")
+    end
+    self:text(x + D.CHIP_PADX, y + 3, s, c, nil)
     return w
+end
+
+-- static state text ("Loading", "2 / 5", "Settles at ..."): plain text on the chip baseline (y + 3), no pill;
+-- returns the text width
+function B:tag(x, y, s, token)
+    return self:text(x, y + 3, s, token, nil)
 end
 
 -- card background with an optional colored frame
 function B:card(x, y, w, h, frame)
     self:fill(x, y, w, h, self.colors.card or self.colors.well)
-    self:border(x, y, w, h, frame or "border")
+    self:border(x, y, w, h, frame or "border", nil)
 end
 
 -- list box (design r11 B: the vanilla admin lists, ISSafehousesList.lua:23-31 and :67-82; the admin pages draw the
@@ -681,13 +703,17 @@ function B:listEnd(L, y)
     return y
 end
 
--- progress bar; ratio clamped 0..1
+-- progress bar; ratio clamped 0..1. The empty track is well with a 1 px border frame, so it reads on a card (the
+-- old 8 % white over black was about 1.2:1); a bar 6 px or taller draws its fill inside that frame
 function B:bar(x, y, w, h, ratio, token)
     ratio = tonumber(ratio) or 0
     if ratio < 0 then ratio = 0 elseif ratio > 1 then ratio = 1 end
     self:rect(x, y, w, h, "well")
-    self:rect(x, y, w, h, { r = 1, g = 1, b = 1, a = 0.08 })
-    if ratio > 0 then self:rect(x, y, math.max(1, math.floor(w * ratio)), h, token or "accent") end
+    self:border(x, y, w, h, "border", nil)
+    if ratio > 0 then
+        local i = h >= 6 and 1 or 0
+        self:rect(x + i, y + i, math.max(1, math.floor((w - 2 * i) * ratio)), h - 2 * i, token or "accent")
+    end
 end
 
 -- ===== control pool (Safehouse Flow pattern): get by key, hide the ones a layout did not touch =====
@@ -806,22 +832,124 @@ function D.finish(page, bottom)
     page.pool:finish()
 end
 
--- page title row: title text and status chips after it (wrapping); returns the y below
-function B:header(x, y, maxX, title, chips)
-    local th = D.fontH(UIFont.Medium)
-    local w = self:text(x, y, title, "text", UIFont.Medium)
-    local cx, cy = x + w + 10, y + math.floor((th - D.chipH()) / 2)
-    local bottom = y + th
-    for _, ch in ipairs(chips or {}) do
-        local cw = D.chipW(ch[1])
-        if cx + cw > maxX then
-            cx, cy = x, bottom + 4
-            bottom = cy + D.chipH()
-        end
-        cx = cx + self:chip(cx, cy, ch[1], ch[2], ch[3]) + 6
+-- section anchors: a layout marks where a section starts (D.mark(page, "fund", y), W.layoutPage clears them first);
+-- D.jump scrolls the page so that section is at the top (W.select(id, anchor): the points page's "Go" rows, the
+-- daily page's "Pick themes"). The framework hands the content height to the native scroll range only in its next
+-- prerender (ScrollPanel prerender), so the range is set here first, else setYScroll clamps to the old height.
+-- Returns false for an anchor the layout did not mark.
+function D.mark(page, name, y, x)
+    page.anchors, page.anchorX = page.anchors or {}, page.anchorX or {}
+    page.anchors[name], page.anchorX[name] = y, x   -- x: a card beside another (the Hordes page's two cards)
+end
+
+-- the keyboard / joypad focus ring goes to the first control at the anchor: left on the page it came from, the Focus
+-- engine hands it to the control with the same index on this page and scrolls to that one, undoing the jump
+local function focusAt(page, name)
+    local F = page.UI and page.UI.Focus
+    if F == nil or F.focused == nil or F.isKeyboardFocused == nil or F.refocus == nil then return end
+    if not F.isKeyboardFocused(F.focused()) then return end
+    local ay, ax = page.anchors[name], (page.anchorX and page.anchorX[name]) or 0
+    local best = nil
+    for _, el in pairs(page.pool.items) do
+        if el:isVisible() and el.y >= ay and el.x >= ax
+            and (best == nil or el.y < best.y or (el.y == best.y and el.x < best.x)) then best = el end
     end
+    if best ~= nil then F.refocus(best) end
+end
+
+function D.jump(page, name)
+    local y = page.anchors ~= nil and page.anchors[name] or nil
+    if y == nil or page.sp == nil then return false end
+    page.sp:setScrollHeight(page.canvas:getHeight())
+    page.sp:setYScroll(-math.max(0, y - D.PAD))
+    focusAt(page, name)
+    return true
+end
+
+-- page tabs (points page, leaderboard periods): a framework Tabs strip from the pool, or when it is wider than maxW
+-- (long translations, big font) a row of chip buttons with the same ids. items = { { id, label, hidden? } } in a fixed
+-- order per key; page[field] holds the selected id (a hidden or unknown one falls back to the first shown item, so
+-- W.select(id, anchor) can preset it). A pick sets page[field] and relayouts. Returns the y below
+function D.pickTab(page, field, id)
+    if page[field] == id then return end
+    page[field], page.dirty = id, true
+    -- the tabs share the page's scroll panel: the new tab starts at the top, under the strip
+    if page.sp ~= nil then page.sp:setYScroll(0) end
+end
+
+function D.tabs(page, key, items, field, x, y, maxW)
+    local sel, first = page[field], nil
+    local ok = false
+    for _, it in ipairs(items) do
+        if not it.hidden then
+            first = first or it.id
+            if it.id == sel then ok = true end
+        end
+    end
+    if not ok then sel = first end
+    page[field] = sel
+    local t = page.pool:get(key, function()
+        return page.UI.Tabs.new({ x = 0, y = 0, items = items, selected = sel, theme = page.theme, target = page,
+            onSelect = function(p, id) MinidoracatQuest.Draw.pickTab(p, field, id) end })
+    end)
+    for _, it in ipairs(items) do t:setItemVisible(it.id, not it.hidden) end
+    t:setSelected(sel, true)
+    if t.width <= maxW then
+        t:setX(x)
+        t:setY(y)
+        return y + t.height + D.GAP
+    end
+    t:setVisible(false)
+    local row = {}
+    for _, it in ipairs(items) do
+        if not it.hidden then
+            local b = page.pool:button(key .. ":" .. it.id, page.UI, page.theme, it.label, page,
+                function(p, btn) MinidoracatQuest.Draw.pickTab(p, field, btn.internal) end, "chip", it.id == sel)
+            b.internal = it.id
+            row[#row + 1] = b
+        end
+    end
+    return D.placeRow(row, x, y, x + maxW, nil) + D.GAP
+end
+
+-- page title row: the title, then the status items as one line of plain text right-aligned on the title line,
+-- joined by " · " (design 2026-12-12: state is text, not pills); a filled item (event multiplier) keeps its tinted
+-- pill. Items that do not fit beside the title go on the next line from the left, wrapping. chips = { { text, token,
+-- filled? } }; returns the y below
+local function titleRow(self, x, y, maxX, title, chips, font, token)
+    local th = D.fontH(font)
+    local w = self:text(x, y, title, token, font)
+    local bottom = y + th
+    local n = chips ~= nil and #chips or 0
+    if n == 0 then return bottom + D.GAP end
+    local dot = getText("IGUI_MQ_Contract_Dot")
+    local dotW = D.textW(dot, nil)
+    local total = (n - 1) * dotW
+    for _, ch in ipairs(chips) do total = total + (ch[3] and D.chipW(ch[1]) or D.textW(ch[1], nil)) end
+    local cx, cy = maxX - total, y + math.floor((th - D.chipH()) / 2)
+    local wrap = cx < x + w + 16
+    if wrap then cx, cy = x, bottom + 4 end
+    local lineX = cx
+    for i, ch in ipairs(chips) do
+        local iw = ch[3] and D.chipW(ch[1]) or D.textW(ch[1], nil)
+        if i > 1 then
+            if wrap and cx + dotW + iw > maxX and cx > lineX then
+                cx, cy = lineX, cy + D.chipH() + 2
+            else
+                cx = cx + self:tag(cx, cy, dot, "textMuted")
+            end
+        end
+        if ch[3] then self:chip(cx, cy, ch[1], ch[2], true) else self:tag(cx, cy, ch[1], ch[2]) end
+        cx = cx + iw
+    end
+    if wrap then bottom = cy + D.chipH() end
     return bottom + D.GAP
 end
+
+function B:header(x, y, maxX, title, chips) return titleRow(self, x, y, maxX, title, chips, UIFont.Medium, "text") end
+
+-- a section inside a page (design 2026-12-12: small muted label, not a second page title), the same status items
+function B:section(x, y, maxX, title, chips) return titleRow(self, x, y, maxX, title, chips, UIFont.Small, "textMuted") end
 
 -- tinted banner box: title line + wrapped body; footH leaves room at the bottom for a button row the caller places
 -- (its top at the returned y - D.GAP - 6 - its height); chip = { text, token }: a chip after the title (the sponsored
@@ -833,14 +961,14 @@ function B:banner(x, y, w, token, title, body, rightText, footH, chip)
     local extra = chip ~= nil and 4 or 0   -- the chip is 6 px taller than the title line
     local h = 10 + lh + extra + #lines * (lh + 2) + 8 + (footH or 0)
     self:fill(x, y, w, h, { r = c.r, g = c.g, b = c.b, a = 0.12 })
-    self:border(x, y, w, h, c)
+    self:border(x, y, w, h, c, nil)
     local rw = rightText ~= nil and self:textRight(x + w - 10, y + 6 + extra / 2, rightText, c) or 0
     local cw = chip ~= nil and D.chipW(chip[1]) + 8 or 0
     local tw = self:fitText(x + 10, y + 6 + extra / 2, title, w - 30 - rw - cw, c)
     if chip ~= nil then self:chip(x + 10 + tw + 8, y + 3 + extra / 2, chip[1], chip[2], true) end
     local ly = y + 8 + lh + extra
     for _, line in ipairs(lines) do
-        self:text(x + 10, ly, line, "text")
+        self:text(x + 10, ly, line, "text", nil)
         ly = ly + lh + 2
     end
     return y + h + D.GAP
@@ -849,17 +977,40 @@ end
 -- no state yet: "loading" line, or after the hello retries ran out an error line with a retry button.
 -- Returns the y below
 function D.waiting(page, b, x, y, w)
-    if C.helloCode ~= nil then y = b:para(x, y, D.codeText(C.helloCode), w, "errorText") end
+    if C.helloCode ~= nil then y = b:para(x, y, D.codeText(C.helloCode), w, "errorText", nil) end
     if C.helloWaiting then
-        b:chip(x, y, getText("IGUI_MQ_UI_Loading"), "textMuted")
+        b:tag(x, y, getText("IGUI_MQ_UI_Loading"), "textMuted")
         return y + D.chipH() + D.GAP
     end
-    if C.helloCode == nil then y = b:para(x, y, getText("IGUI_MQ_UI_NoState"), w, "errorText") end
+    if C.helloCode == nil then y = b:para(x, y, getText("IGUI_MQ_UI_NoState"), w, "errorText", nil) end
     local btn = page.pool:button("helloRetry", page.UI, page.theme, getText("IGUI_MQ_UI_Refresh"), page,
         function() MinidoracatQuest.Client.helloTries = 0; MinidoracatQuest.Client.hello() end)
     btn:setX(x)
     btn:setY(y)
     return y + btn.height + D.GAP
+end
+
+-- records (C.records) for achievements, contracts, hordes, my records: the last request failed -> an error line with
+-- a refresh button; not here yet -> the loading line. Returns the y below while they are not in; once they are, nil
+-- and the y to draw them from (under the error line when a refresh failed: the rows shown are the older ones)
+function D.recordsWait(page, b, x, y, w)
+    if C.recordsError ~= nil then
+        y = b:para(x, y, getText("IGUI_MQ_UI_RecordsError"), w, "errorText", nil)
+        local btn = page.pool:button("recordsRetry", page.UI, page.theme, getText("IGUI_MQ_UI_Refresh"), page,
+            function() MinidoracatQuest.Client.requestRecords(true) end)
+        btn:setX(x)
+        btn:setY(y)
+        y = y + btn.height + D.GAP
+        if C.records == nil then
+            page.recordsLoading = true   -- a Refresh that works grows the page too: W.select still jumps again then
+            return y
+        end
+        return nil, y
+    end
+    if C.records ~= nil then return nil, y end
+    page.recordsLoading = true   -- W.select jumps again once they are in (W.layoutPage)
+    b:tag(x, y, getText("IGUI_MQ_UI_Loading"), "textMuted")
+    return y + D.chipH() + D.GAP
 end
 
 -- strongest running event multiplier for a quest theme (C9: only daily / weekly quest points)

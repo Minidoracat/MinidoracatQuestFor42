@@ -1621,8 +1621,10 @@ function H.stateHordes(acc, user, now)
     if f ~= nil then
         local n = 0
         for _ in pairs(f.by) do n = n + 1 end
+        -- backPct: the share back this fund settles with (copied by the pledge that opened it, H.pledge), not today's
+        -- setting (an older fund without the copy: today's)
         out.fund = { total = f.total, pts = f.pts, n = n, mine = f.by[user] or 0, expireAt = f.expireAt, state = f.state,
-            tier = f.tier or 1, name = f.name, hp = f.hp or 1 }
+            tier = f.tier or 1, name = f.name, hp = f.hp or 1, backPct = f.backPct or p.backPct }
     end
     -- the donation on (Donate.lua) lists the page too: its horde and its achievement are in the horde category
     out.on = cfg.enabled == true or paidOn or f ~= nil or #h.log > 0 or out.cur ~= nil

@@ -169,18 +169,20 @@ local function dailyPts(cfg, t)
     return t.rare and cfg.daily.rarePts or cfg.daily.pts
 end
 
--- Two slots from the player's themes and one from all themes; else one per group (contract 4.1).
+-- LIMIT.PREF_SLOTS (two) slots from the player's themes and one from all themes; else one per group (contract 4.1).
 function Q.slots(prefs, rng)
     local U = MQ.Util
     if prefs and #prefs > 0 then
-        return { U.pick(prefs, rng), U.pick(prefs, rng), U.pick(MQ.Contract.THEMES, rng) }
+        local out = {}
+        for i = 1, 3 do out[i] = U.pick(i <= MQ.Contract.LIMIT.PREF_SLOTS and prefs or MQ.Contract.THEMES, rng) end
+        return out
     end
     return { U.pick(Q.GROUPS[1], rng), U.pick(Q.GROUPS[2], rng), U.pick(Q.GROUPS[3], rng) }
 end
 
 -- the themes slot i may fall back to (see pickT); nil = any theme
 local function slotAlts(prefs, i)
-    if prefs and #prefs > 0 then return i <= 2 and prefs or nil end
+    if prefs and #prefs > 0 then return i <= MQ.Contract.LIMIT.PREF_SLOTS and prefs or nil end
     return Q.GROUPS[i]
 end
 

@@ -96,7 +96,7 @@ function X.onReply(r)
         X.close()
         return
     end
-    D.toast(r.code == "NO_REPLY" and getText("IGUI_MQ_UI_ExNoReply") or D.codeText(r.code), "", nil)
+    D.spendFail(r)
     if X.visible() then X.layout() end
 end
 
@@ -140,7 +140,7 @@ function X.layout()
             -- the last of 2+ tiers has its own achievement (horde_elite)
             if i == #tiers then
                 b:chip(x + btn.width + 8, y + math.floor((btn.height - D.chipH()) / 2), getText("IGUI_MQ_UI_TierElite"),
-                    D.EXTRA.gold)
+                    D.EXTRA.gold, true)
             end
             b:textRight(x + w, y + mid, getText("IGUI_MQ_UI_PointsN", D.num(t.pts or 0)), D.EXTRA.gold)
             y = b:para(x + 8, y + btn.height + 2, D.paidTierLine(t), w - 8, "textMuted") + 4

@@ -27,6 +27,7 @@ C.LIMIT = {
     HISTORY = 20, AUDIT_RING = 500, SEASONS_KEPT = 12,
     DELTA_MS = 1000, TOAST_MERGE_MS = 2000, BROADCAST_MS = 60000,
     MAX_PREFS = 3, ANOMALY_ROWS = 200,
+    PREF_SLOTS = 2,                           -- daily slots drawn from the player's themes (Quests.slots; the daily page says so)
     MAX_PINS = 5,                             -- quests / achievements on the tracker panel
     MAX_LEAD = 120,                           -- horde warning minutes: a window's leadMin and the horde.now lead
     MAX_PRESETS = 8,                          -- hordes.presets (the "default" one included)

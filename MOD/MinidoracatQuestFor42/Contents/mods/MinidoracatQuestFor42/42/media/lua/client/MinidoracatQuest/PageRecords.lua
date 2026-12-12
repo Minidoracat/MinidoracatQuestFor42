@@ -187,7 +187,7 @@ local function pointsCard(b, page, x, y, w, s)
     local inner = w - 2 * pad
     local subLines = D.wrap(page.UI, getText("IGUI_MQ_UI_PointsSub", D.num(pts.season or 0), D.num(pts.total or 0)),
         inner, UIFont.Small)
-    local noteLines = D.wrap(page.UI, getText("IGUI_MQ_UI_PointsNote"), inner, UIFont.Small)
+    local noteLines = D.wrap(page.UI, getText("IGUI_MQ_UI_PointsSpendNote"), inner, UIFont.Small)
     local h = pad + lh + 2 + mh + 4 + (#subLines + #noteLines) * (lh + 2) + pad
     b:card(x, y, w, h, D.EXTRA.gold)
     local cy = y + pad
@@ -212,21 +212,11 @@ function P.value(stat, v)
     return D.num(v)
 end
 
-function P.onRetry() MinidoracatQuest.Client.requestRecords(true) end
-
 local function statsTable(b, page, x, y, w, s)
+    local wy, ry = D.recordsWait(page, b, x, y, w)
+    if wy ~= nil then return wy end
+    y = ry
     local rec = C.records
-    if rec == nil then
-        if C.recordsError ~= nil then
-            y = b:para(x, y, getText("IGUI_MQ_UI_RecordsError"), w, "errorText")
-            local btn = page.pool:button("retry", page.UI, page.theme, getText("IGUI_MQ_UI_Refresh"), page, P.onRetry)
-            btn:setX(x)
-            btn:setY(y)
-            return y + btn.height + GAP
-        end
-        b:chip(x, y, getText("IGUI_MQ_UI_Loading"), "textMuted")
-        return y + D.chipH() + GAP
-    end
     local lh = D.fontH()
     local rows, used = {}, {}
     local stats = C.defs().stats
@@ -300,7 +290,7 @@ function P.layout(page)
 end
 
 P.spec = {
-    id = "records", label = "IGUI_MQ_UI_NavRecords", icon = "transactions", group = "main", order = 50,
+    id = "records", label = "IGUI_MQ_UI_NavRecords", icon = "transactions", group = "results", order = 50,
     build = function(page) D.scrollPage(page) end,
     layout = function(page) MinidoracatQuest.PageRecords.layout(page) end,
     onShow = function() MinidoracatQuest.Client.requestRecords(true) end,

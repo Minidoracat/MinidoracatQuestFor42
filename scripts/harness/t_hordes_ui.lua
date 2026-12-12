@@ -67,10 +67,13 @@ return function(T)
         Dropdown = { new = widget({ setOptions = function(self, o) self.opts.options = o end,
             setSelected = function(self, id) self.selected = id end, getSelected = function(self) return self.selected end }),
             close = function() end },
-        Tabs = { new = widget({ getWidth = function() return 400 end, setSelected = function() end }) },
-        -- the framework ScrollPanel: Draw.reveal finds it by _scrollPanel up the parents
+        Tabs = { new = widget({ getWidth = function() return 400 end, setSelected = function(self, id) self.selected = id end,
+            setItemVisible = function(self, id, v) self.shown = self.shown or {}; self.shown[id] = v end }) },
+        -- the framework ScrollPanel: Draw.reveal finds it by _scrollPanel up the parents; Draw.jump sets the range
+        -- and the scroll
         ScrollPanel = { new = widget({ contentWidth = function(self) return self.width - 12 end, _scrollPanel = true,
-            scrollTo = function(self, el) self.scrolledTo = el end }) },
+            scrollTo = function(self, el) self.scrolledTo = el end, setScrollHeight = function(self, h) self.scrollH = h end,
+            setYScroll = function(self, y) self.yScroll = y end, getYScroll = function(self) return self.yScroll or 0 end }) },
         Dialog = { show = function(opts) dialogs[#dialogs + 1] = opts end },
     }
     local colors = setmetatable({}, { __index = function(_, k) return { r = 1, g = 1, b = 1, a = 1, token = k } end })
@@ -1210,8 +1213,8 @@ return function(T)
         "after a restart: everyone gets back first, 'resumes in' to holdUntil, Map")
     tok, title, body, right, spot = banner(cur("active", { wave = 2, waves = 3 }))
     T.check(tok == D.EXTRA.horde and title == "IGUI_MQ_Horde_Title_active|IGUI_MQ_Horde_Wave|2|3|" .. place
-        and body == "IGUI_MQ_Horde_ActiveBody|17|30|9" and right == "IGUI_MQ_UI_Left|" .. D.duration(600000) and spot ~= nil,
-        "active: wave 2/3, cleared / wave size and my kills, no pool, Map (plan-horde-result 1)")
+        and body == "IGUI_MQ_Horde_ActiveLine|17|30|12|9" and right == "IGUI_MQ_UI_Left|" .. D.duration(600000) and spot ~= nil,
+        "active: wave 2/3, cleared / wave size, who joined and my kills, no pool, Map (plan-horde-result 1)")
     tok, title, body, right, spot = banner(cur("rest", { wave = 2, waves = 3, left = 0 }))
     T.check(tok == D.EXTRA.hordeSoon and title == "IGUI_MQ_Horde_Title_rest|2|3|" .. place
         and body == "IGUI_MQ_Horde_RestBody|3|10620|9810" and right == "IGUI_MQ_Horde_NextIn|" .. D.duration(24000)
@@ -1257,9 +1260,30 @@ return function(T)
     pg.pool:finish()
     local mb, hb = pg.pool.items.hordeMap, pg.pool.items.hordeHud
     T.check(mb ~= nil and mb.visible ~= false and mb.opts.title == "IGUI_MQ_UI_Map" and mb.tooltip == "IGUI_MQ_UI_ShowOnMap"
-        and hb ~= nil and hb.opts.title == "IGUI_MQ_Horde_HideHud" and hb.x == 10 + 400 - 10 - hb.width
+        and hb ~= nil and hb.opts.title == "IGUI_MQ_Horde_MuteHud" and hb.tooltip == "IGUI_MQ_Horde_MuteTip"
+        and hb.x == 10 + 400 - 10 - hb.width
         and mb.x == hb.x - 6 - mb.width and mb.y == hb.y and mb.y + mb.height + 6 + D.GAP == ny,
         "waiting: Map, then Hide from tracker, inside the banner at the bottom right")
+    -- too narrow for both on one line (the long mute label, a big font): one a row, both inside the banner
+    pg.pool:begin()
+    local nyN = PD.hordeBlock(pg, bb, 10, 20, mb.width + hb.width, { hordes = { cur = cur("waiting") } })
+    pg.pool:finish()
+    T.check(hb.y + hb.height + 6 + D.GAP == nyN and mb.y == hb.y - hb.height - 4 and mb.x >= 10 and hb.x >= 10,
+        "narrow: the toggle at the bottom, Map on the row above, neither left of the banner")
+    local n0 = bb.cv.n
+    pg.pool:begin()
+    PD.hordeBlock(pg, bb, 10, 20, 400, { hordes = { cur = cur("active") } })
+    pg.pool:finish()
+    local barOp = nil
+    for i = n0 + 1, bb.cv.n do
+        local o = bb.cv.ops[i]
+        if o.c and o.c.token == "well" and o.h == 6 then barOp = o end
+    end
+    T.check(barOp ~= nil and mb.y == hb.y and barOp.x + barOp.w <= mb.x - 8,
+        "active, Map and the toggle on one line: the progress bar ends left of Map")
+    pg.pool:begin()
+    PD.hordeBlock(pg, bb, 10, 20, 400, { hordes = { cur = cur("waiting") } })
+    pg.pool:finish()
     mb.onclick(mb.target, mb)
     T.check(#T.mapShown == 1 and T.mapShown[1].x == 10620 and T.mapShown[1].y == 9810 and T.mapShown[1].playerNum == 0,
         "the banner's Map opens the world map on the spot")
@@ -1429,7 +1453,7 @@ return function(T)
     Hd.layout(hp)
     local hx = hp.hideHit
     local hideTip, timeOp = nil, drewOp("IGUI_MQ_UI_Left|10:00")
-    for _, t in ipairs(hp.tips) do if t.text == "IGUI_MQ_Horde_Hide" then hideTip = t end end
+    for _, t in ipairs(hp.tips) do if t.text == "IGUI_MQ_Horde_MuteHud" then hideTip = t end end
     T.check(hx ~= nil and hx.id == 3 and hx.x1 - hx.x0 >= 20 and hx.y1 - hx.y0 == D.chipH() and hideTip ~= nil
         and hideTip.x == hx.x0 and timeOp ~= nil and timeOp.x <= hx.x0 - 4,
         "an active row: the x at the right of line 1 (20 px x the line), its hover text, the countdown left of it")
@@ -1451,14 +1475,14 @@ return function(T)
     pg.pool:begin()
     PD.hordeBlock(pg, bb, 10, 20, 400, Cl.state)
     pg.pool:finish()
-    T.check(hb.visible ~= false and hb.opts.title == "IGUI_MQ_Horde_ShowHud", "hidden: the banner offers Show in tracker")
+    T.check(hb.visible ~= false and hb.opts.title == "IGUI_MQ_Horde_UnmuteHud", "hidden: the banner offers Show in tracker")
     hb.onclick(hb.target, hb)
     T.check(Cl.hordeHidden == nil and Hd.rows(Cl.state, defs, now)[1].hordeId == 3, "Show in tracker: the row is back")
     pg.pool:begin()
     PD.hordeBlock(pg, bb, 10, 20, 400, Cl.state)
     pg.pool:finish()
     hb.onclick(hb.target, hb)
-    T.check(hb.opts.title == "IGUI_MQ_Horde_HideHud" and Cl.hordeHidden == 3, "Hide from tracker: hidden again")
+    T.check(hb.opts.title == "IGUI_MQ_Horde_MuteHud" and Cl.hordeHidden == 3, "Hide from tracker: hidden again")
 
     T.section("a hidden horde's server-wide toasts stay quiet; remind, paid and other hordes still show")
     local function shows(t)

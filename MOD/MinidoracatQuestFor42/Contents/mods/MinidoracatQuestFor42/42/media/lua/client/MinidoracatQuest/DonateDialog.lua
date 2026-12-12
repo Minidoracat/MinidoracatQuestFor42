@@ -1,8 +1,9 @@
 -- MinidoracatQuest/DonateDialog.lua: give points to the server-wide donation (plan points-play-1112 claim 3), opened
---   by the weekly page's "Donate...". Like PledgeDialog: an amount field, the least one may give, the balance before
---   and after, the no-refund rule; sends donate { n, total } where total is the target this client saw
+--   by the Hordes page's "Donate..." / "Donate to the next round..." (a booked round: the title and the total name
+--   the next round, the booked horde stays as it is). Like PledgeDialog: an amount field, the least one may give, the
+--   balance before and after, the no-refund rule; sends donate { n, total } where total is the target this client saw
 --   (C.donateQuote; the server refuses PRICE_CHANGED when it is not the current one). A taken donation closes it with
---   a toast of what was given; a refusal toasts why and leaves it open.
+--   a toast of what was given; a refusal toasts why (D.spendFail) and leaves it open.
 
 if isServer() then return end
 
@@ -80,7 +81,7 @@ function X.onReply(r)
         X.close()
         return
     end
-    D.toast(r.code == "NO_REPLY" and getText("IGUI_MQ_UI_ExNoReply") or D.codeText(r.code), "", nil)
+    D.spendFail(r)
     if X.visible() then X.layout() end
 end
 
@@ -102,10 +103,16 @@ function X.layout()
     local top = win:contentTop()
     local q = C.donateQuote(C.state, X.text)
     local d = type((C.state or {}).donate) == "table" and C.state.donate or {}
+    -- a booked round (hordeAt): what is given now goes to the next round (Donate.fill moved the total over)
+    local at = tonumber(d.hordeAt)
+    win:setTitle(getText(at ~= nil and "IGUI_MQ_UI_DonateTitleNext" or "IGUI_MQ_UI_DonateTitle"))
     b:text(x, y, getText("IGUI_MQ_UI_Balance"), "textMuted")
     b:textRight(x + w, y, getText("IGUI_MQ_UI_PointsN", D.num(q.balance)), D.EXTRA.gold, UIFont.Medium)
     y = y + D.fontH(UIFont.Medium) + 4
-    y = b:para(x, y, getText("IGUI_MQ_UI_DonateGot", D.num(tonumber(d.total) or 0), D.num(q.target)), w, "text") + 6
+    local total = D.num(tonumber(d.total) or 0)
+    local got = at ~= nil and getText("IGUI_MQ_UI_DonateGotNext", D.dateTime(at), total, D.num(q.target))
+        or getText("IGUI_MQ_UI_DonateGot", total, D.num(q.target))
+    y = b:para(x, y, got, w, "text") + 6
     X.field:setX(x)
     X.field:setY(top + y)
     X.field:setEnabled(not C.isPending(X.rid))

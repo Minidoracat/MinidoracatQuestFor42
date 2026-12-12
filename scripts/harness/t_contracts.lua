@@ -131,6 +131,8 @@ return function(T)
         local ra, rb = T.lastOf(a, "records").contracts[1], T.lastOf(b, "records").contracts[1]
         T.check(ra and ra.won and ra.back == 50 and ra.bonus == 30 and ra.mine == 18 and rb and rb.bonus == 0 and rb.back == 50,
             "records: the last contract with this player's share")
+        T.check(ra.need == 3 and ra.full == true and ra.stake == 100 and rb.need == 3 and rb.full == false and rb.mine == 2
+            and rb.stake == 100, "records: need, full and stake for the page's You column (alice 18 of 3, bob 2 of 3)")
         kill(Q, "alice", 5)
         T.check(bal(Q, "alice") == 980, "kills after it do nothing")
     end)
@@ -150,6 +152,10 @@ return function(T)
         T.check(list(Q)[id] == nil and bal(Q, "alice") == 900 and bal(Q, "bob") == 900, "time up at 15 of 20: the stakes are gone")
         local t = toasts(a, "lost")[1]
         T.check(t and t.prog == 15 and t.target == 20 and t.stake == 100, "the toast: 15/20, 100 not returned")
+        T.cmd(a, "records")
+        local rl = T.lastOf(a, "records").contracts[1]
+        T.check(rl and rl.won == false and rl.full == false and rl.bonus == 0 and rl.stake == 100 and rl.need ~= nil,
+            "records after a loss: not met, not full, the stake it cost")
         T.check(Q.Report.row(T.now).contracts["hunt:lost"] == 1 and (acct(Q, "alice").total["contract.wins"] or 0) == 0,
             "report: not met; no contract.wins")
     end)
@@ -629,7 +635,12 @@ return function(T)
             return out
         end },
         Button = { new = function(opts) local b = button(opts); b.target, b.onclick, b.style = opts.target, opts.onClick, opts.style; return b end },
-        ScrollPanel = { new = widget({ contentWidth = function(self) return self.width - 12 end, _scrollPanel = true }) },
+        ScrollPanel = { new = widget({ contentWidth = function(self) return self.width - 12 end, _scrollPanel = true,
+            setScrollHeight = function(self, h) self.scrollH = h end, setYScroll = function(self, y) self.yScroll = y end,
+            getYScroll = function(self) return self.yScroll or 0 end }) },
+        -- the framework Tabs (Draw.tabs): 80 px wide unless given, so it fits
+        Tabs = { new = widget({ setSelected = function(self, id) self.selected = id end,
+            setItemVisible = function(self, id, v) self.shown = self.shown or {}; self.shown[id] = v end }) },
         Dialog = { show = function(opts) dialogs[#dialogs + 1] = opts end },
         Toast = { show = function(o) shown[#shown + 1] = o end },
     }
@@ -699,11 +710,13 @@ return function(T)
     PC.layout(pg)
     check(btn(pg, "start:hunt") and btn(pg, "start:melee") and btn(pg, "start:long") == nil and drew(pg, "IGUI_MQ_UI_PointsShort|40"),
         "Start... where the balance covers the stake; Long haul: 40 points short, no button")
-    check(drew(pg, "IGUI_MQ_Contract_Sub_melee|60|100") and drew(pg, "IGUI_MQ_Contract_Stake|250")
-        and drew(pg, "IGUI_MQ_Contract_Rule_Kills") and drew(pg, "IGUI_MQ_Contract_TodayLeft|2"),
-        "each template: what to do, the stake; the kill rule; contracts left today")
-    check(btn(pg, "join:7") and drew(pg, "IGUI_MQ_Contract_Size|IGUI_MQ_Contract_hunt|2|6")
-        and drew(pg, "IGUI_MQ_Contract_LeadIn|Kate|"), "a squad gathering: size, leader, when it starts, Join...")
+    check(drew(pg, "IGUI_MQ_Contract_StartHead") and drew(pg, "IGUI_MQ_Contract_KillsN|100") and drew(pg, "IGUI_MQ_UI_PointsN|250")
+        and drew(pg, "IGUI_MQ_Contract_Rule|50") and drew(pg, "IGUI_MQ_Contract_Rule_Kills") and drew(pg, "IGUI_MQ_Contract_TodayLeft|2"),
+        "the start table: goal, stake per template; the rule with what a met contract gives back; contracts left today")
+    check(btn(pg, "join:7") and btn(pg, "join:7").opts.title == "IGUI_MQ_Contract_JoinFor|100"
+        and drew(pg, "IGUI_MQ_Contract_Size|IGUI_MQ_Contract_hunt|2|6") and drew(pg, "IGUI_MQ_Contract_OpenLine1|Kate|")
+        and drew(pg, "IGUI_MQ_Contract_OpenLine2|IGUI_MQ_UI_Minutes|60|150|45"),
+        "a squad gathering: size, leader, when it starts, how many to start, time limit, the share bar (45 kills), Join for 100")
     local sent0 = #T.clientSent
     press(btn(pg, "start:hunt"))
     local d = dialogs[#dialogs]
@@ -790,8 +803,15 @@ return function(T)
     state({ contracts = part({ mine = mine }), pins = { "d1" } })
     PC.layout(pg)
     check(drew(pg, "IGUI_MQ_Contract_Running") and drew(pg, "IGUI_MQ_Contract_Kills|212|450")
-        and drew(pg, "IGUI_MQ_Contract_Member|IGUI_MQ_Contract_You|88") and btn(pg, "leave") == nil and btn(pg, "disband") == nil,
-        "running: kills, everyone's share, no leaving")
+        and drew(pg, "IGUI_MQ_Contract_ColMember") and drew(pg, "88") and drew(pg, "IGUI_MQ_Contract_MineOk|88|45")
+        and drew(pg, "IGUI_MQ_Contract_RunRule|50|45|30") and btn(pg, "leave") == nil and btn(pg, "disband") == nil,
+        "running: kills, the member table, my share met (88 of 45), the rule; no leaving")
+    members[1].k = 32
+    state({ contracts = part({ mine = mine }) })
+    PC.layout(pg)
+    check(drew(pg, "IGUI_MQ_Contract_MineNeed|32|45|13") and not drew(pg, "IGUI_MQ_Contract_MineOk|"),
+        "my share not met yet: 32 of 45, 13 to go")
+    members[1].k = 88
 
     T.section("contracts: the tracker row")
     local rows = H.rows(C.state, C.defs())
@@ -823,10 +843,25 @@ return function(T)
         { at = T.now, tpl = "long", size = 2, won = false, prog = 618, target = 800 } } }
     state({ contracts = part({}) })
     PC.layout(pg)
-    check(drew(pg, "IGUI_MQ_Contract_ResWon") and drew(pg, "IGUI_MQ_Contract_ResBonus|50|30") and drew(pg, "IGUI_MQ_Contract_ResLost")
-        and drew(pg, "IGUI_MQ_UI_Progress|618|800"), "recent contracts: met with what came back, not met with how far")
+    check(drew(pg, "IGUI_MQ_Contract_ResHit") and drew(pg, "IGUI_MQ_Contract_ResBonus|50|30") and drew(pg, "IGUI_MQ_Contract_ResLost")
+        and drew(pg, "IGUI_MQ_UI_Progress|618|800"), "recent contracts from before need was kept: the old wording for me")
+    C.records = { rows = {}, contracts = {
+        { at = T.now, tpl = "hunt", size = 3, won = true, back = 50, bonus = 30, need = 45, full = true, stake = 100 },
+        { at = T.now, tpl = "hunt", size = 3, won = true, back = 75, bonus = 0, need = 45, full = false, stake = 150 },
+        { at = T.now, tpl = "long", size = 2, won = false, prog = 618, target = 800, need = 120, stake = 100 } } }
+    PC.layout(pg)
+    check(drew(pg, "IGUI_MQ_Contract_MineFull|50|30") and drew(pg, "IGUI_MQ_Contract_MineShort|75")
+        and drew(pg, "IGUI_MQ_Contract_MineLost|100") and not drew(pg, "IGUI_MQ_Contract_ResBonus|"),
+        "recent contracts: the squad's result and mine (full share, short of my share, stake lost)")
+    local recSaved = C.records
+    C.records, C.recordsError = nil, "NO_REPLY"
+    PC.layout(pg)
+    check(drew(pg, "IGUI_MQ_UI_RecordsError") and btn(pg, "recordsRetry") and not drew(pg, "IGUI_MQ_Contract_RecentNone"),
+        "records failed: an error and Refresh under Recent contracts, not \"none yet\"")
+    C.records, C.recordsError = recSaved, nil
     local spentPage = kit.newPage()
     state({ spent = { { at = T.now, what = "contractBonus", n = 30, ref = "hunt" }, { at = T.now - 1, what = "contract", n = -100, ref = "hunt" } } })
+    spentPage.tab = "log"
     MQ.PageExchange.layout(spentPage)
     check(drew(spentPage, "IGUI_MQ_UI_LogContractBonus|IGUI_MQ_Contract_hunt") and drew(spentPage, "IGUI_MQ_UI_LogContract|IGUI_MQ_Contract_hunt"),
         "points history names the contract")

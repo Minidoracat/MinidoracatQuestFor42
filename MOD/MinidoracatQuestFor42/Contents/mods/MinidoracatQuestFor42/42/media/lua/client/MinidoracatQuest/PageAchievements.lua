@@ -1,4 +1,4 @@
--- MinidoracatQuest/PageAchievements.lua: achievements page (spec 8.2): unlocked-count chip, category filter chips
+-- MinidoracatQuest/PageAchievements.lua: achievements page (spec 8.2): unlocked count in the title row, category chips
 --   with unlocked/total each (categories without achievements are hidden), one card per achievement: icon with a
 --   tier-colored frame, tier badge in text and color, next tier with threshold and points, progress bar from the
 --   records totals (scope "life" reads the this-life column); hidden achievements show only their hint until unlocked.
@@ -111,7 +111,7 @@ local function card(b, page, x, y, w, a, m)
     local badge = (not m.locked) and D.tierName(m.tier) or nil
     local badgeW = badge and D.chipW(badge) or 0
     local life = (a.scope == "life") and getText("IGUI_MQ_UI_LifeOnly") or nil
-    local lifeW = life and (D.chipW(life) + 6) or 0
+    local lifeW = life and (D.textW(life, UIFont.Small) + 6) or 0
     -- pin chip: an achievement with a tier left (hidden ones stay secret); a pinned one always, to unpin it
     local pinId = "a:" .. a.id
     local pinBtn = nil
@@ -149,7 +149,7 @@ local function card(b, page, x, y, w, a, m)
     end
     local cy = y + pad
     local nameW = b:fitText(tx, cy + 3, name, tw - badgeW - lifeW - pinW - 8, m.hiddenLocked and "textMuted" or "text")
-    if life then b:chip(tx + nameW + 6, cy, life, "warning") end
+    if life then b:tag(tx + nameW + 6, cy, life, "warning") end
     if badge then b:chip(x + w - pad - badgeW, cy, badge, tierCol, true) end
     if pinBtn then
         pinBtn:setX(x + w - pad - badgeW - (badge and 6 or 0) - pinBtn.width)
@@ -172,6 +172,20 @@ end
 -- ===== page =====
 function P.onCat(page, btn)
     page.cat = btn.internal
+    page.sp:setYScroll(0)
+    page.dirty = true
+end
+
+-- filter (page.filter, design 2026-12-12): "up" = a tier left that the card shows (a hidden one not unlocked stays out,
+-- so the filter does not tell it can be progressed), "pinned" = tracked in the panel
+function P.passes(filter, a, m)
+    if filter == "up" then return m.nextTier ~= nil and not m.hiddenLocked end
+    if filter == "pinned" then return C.isPinned("a:" .. a.id) end
+    return true
+end
+
+function P.onFilter(page, btn)
+    page.filter = btn.internal
     page.sp:setYScroll(0)
     page.dirty = true
 end
@@ -210,24 +224,37 @@ function P.layout(page)
         page.cat = "all"
         btns[1]:setActive(true)
     end
-    y = D.placeRow(btns, x, y, x + w) + GAP + 2
-    if C.recordsSentAt ~= nil and C.records == nil then
-        b:chip(x, y, getText("IGUI_MQ_UI_Loading"), "textMuted")
-        y = y + D.chipH() + GAP
+    y = D.placeRow(btns, x, y, x + w) + GAP
+    page.filter = page.filter or "all"
+    local fb = {}
+    for _, f in ipairs({ { "all", "IGUI_MQ_UI_All" }, { "up", "IGUI_MQ_UI_AchFilterUp" }, { "pinned", "IGUI_MQ_UI_Tracking" } }) do
+        local btn = page.pool:button("filter:" .. f[1], page.UI, page.theme, getText(f[2]), page, P.onFilter, "chip",
+            page.filter == f[1])
+        btn.internal = f[1]
+        fb[#fb + 1] = btn
     end
+    y = D.placeRow(fb, x, y, x + w, nil) + GAP + 2
+    -- records not in yet: loading, or the error with a refresh; the cards draw anyway (without progress bars)
+    local wy, ry = D.recordsWait(page, b, x, y, w)
+    y = wy or ry
     local n = 0
     for _, a in ipairs(defs.achievements) do
         if page.cat == "all" or (a.cat or "other") == page.cat then
-            n = n + 1
-            y = card(b, page, x, y, w, a, P.model(a, achv[a.id], C.records ~= nil and (C.statRow(a.stat) or {}) or nil))
+            local m = P.model(a, achv[a.id], C.records ~= nil and (C.statRow(a.stat) or {}) or nil)
+            if P.passes(page.filter, a, m) then
+                n = n + 1
+                y = card(b, page, x, y, w, a, m)
+            end
         end
     end
-    if n == 0 then y = b:para(x, y, getText("IGUI_MQ_UI_NoAch"), w, "textMuted") end
+    if n == 0 then
+        y = b:para(x, y, getText(page.filter == "all" and "IGUI_MQ_UI_NoAch" or "IGUI_MQ_UI_AchFilterNone"), w, "textMuted")
+    end
     D.finish(page, y + GAP)
 end
 
 P.spec = {
-    id = "achievements", label = "IGUI_MQ_UI_NavAchievements", icon = "markerStar", group = "main", order = 30,
+    id = "achievements", label = "IGUI_MQ_UI_NavAchievements", icon = "markerStar", group = "results", order = 30,
     build = function(page) D.scrollPage(page) end,
     layout = function(page) MinidoracatQuest.PageAchievements.layout(page) end,
     onShow = function() MinidoracatQuest.Client.requestRecords(false) end,

@@ -1,6 +1,6 @@
--- MinidoracatQuest/PageBoards.lua: leaderboards (spec 11.4, 12.2-12.4): season / all-time / season rewards chips,
---   8 board categories (empty ones hidden), the boards of the category, settle line, podium for the top three,
---   rank rows with titles and rank change, my row (always shown), rank gap and participation hint, and the
+-- MinidoracatQuest/PageBoards.lua: leaderboards (spec 11.4, 12.2-12.4): season / all-time / season rewards tabs,
+--   8 board categories (empty ones hidden), the boards of the category, settle line, my card ("you, rank N") above
+--   the podium for the top three, rank rows with titles and rank change, rank gap and participation hint, and the
 --   loading / ready / empty / error states of Client's board state machine (5 s timeout, retry).
 --   The page asks only when opened or switched (no polling while closed).
 
@@ -67,7 +67,9 @@ function P.ask(page)
     if bd ~= nil then C.requestBoard(bd.id, period) end
 end
 
+-- page.ptab: the selected tab (season / total / rewards; D.tabs writes it), page.view + page.period what it shows
 function P.onPeriod(page, btn)
+    page.ptab = btn.internal
     if btn.internal == "rewards" then
         page.view = "rewards"
         local e = C.board("points", "season")
@@ -92,7 +94,7 @@ function P.onBoard(page, btn)
 end
 
 function P.onRetry(page) P.ask(page) end
-function P.onDaily() MinidoracatQuest.Window.select("daily") end
+function P.onDaily() MinidoracatQuest.Window.select("daily", nil) end
 
 -- ===== drawing =====
 -- row.a: the real name of an anonymous row, sent to admins only
@@ -183,26 +185,80 @@ end
 -- value with a width taken from "NEW")
 local function deltaW() return math.max(D.textW(getText("IGUI_MQ_UI_RankNew")), D.textW("99") + 10) + 14 end
 
-local function row(b, x, y, w, r, frame, label, stops)
+local function row(b, x, y, w, r, stops)
     local lh = D.fontH()
     local h = lh + 10
-    if frame then
-        b:card(x, y, w, h, frame)
-    end
     local ty = y + 5
-    b:textRight(x + 40, ty, label or tostring(r.r or "-"), frame or "textMuted")
+    b:textRight(x + 40, ty, tostring(r.r or "-"), "textMuted")
     local valueW, dW = D.textW("000,000,000") + 8, deltaW()
     local nameX, nameMax = x + 50, w - 50 - valueW - dW - 8
-    local nw = b:fitText(nameX, ty, frame and (r.n or "") or nameOf(r), nameMax, "text")
-    if r.t ~= nil and not frame then
+    local nw = b:fitText(nameX, ty, nameOf(r), nameMax, "text")
+    if r.t ~= nil then
         local t = getText("IGUI_MQ_UI_TitleBracket", D.titleText(r.t))
         local room = nameMax - nw - 6
         if room > 30 then b:fitText(nameX + nw + 6, ty, t, room, "textFaint") end
     end
-    b:textRight(x + w - dW - 8, ty, D.num(r.v or 0), frame or "text")
+    b:textRight(x + w - dW - 8, ty, D.num(r.v or 0), "text")
     delta(b, x + w - 6, ty, r.d)
-    if stops ~= nil then addStop(stops, x, y, w, h, r.r, r.full or nameOf(r), r.t, r.v) end
+    addStop(stops, x, y, w, h, r.r, nameOf(r), r.t, r.v)
     return y + h
+end
+
+-- my place, above the podium (design 2026-12-12 boards): "You (#N)" and my score with its rank change, the gap to
+-- the rank above on the right (under it when the line is too narrow; none at rank 1 or when that rank is not in the
+-- top 50), then the participation hint of the season points board. Not ranked: one line. Ranked, it is the first
+-- focus stop. Returns the y below
+local function myCard(b, x, y, w, rows, me, bd, period, stops)
+    local lh, mh, pad = D.fontH(UIFont.Small), D.fontH(UIFont.Medium), 10
+    local iw = w - 2 * pad
+    local rank = type(me) == "table" and tonumber(me.r) or nil
+    local hints = {}
+    local function hint(s, token)
+        for _, l in ipairs(D.wrap(b.UI, s, iw, UIFont.Small)) do hints[#hints + 1] = { l, token } end
+    end
+    if rank == nil then
+        hint(getText("IGUI_MQ_UI_BoardNotRanked"), "textMuted")
+        local h = #hints * (lh + 2) - 2 + 2 * pad
+        b:card(x, y, w, h, "accent")
+        for i, l in ipairs(hints) do b:text(x + pad, y + pad + (i - 1) * (lh + 2), l[1], l[2], nil) end
+        return y + h + GAP
+    end
+    local v = tonumber(me.v) or 0
+    local title = getText("IGUI_MQ_UI_BoardMeRank", tostring(rank))
+    local score = bd.id == "points" and getText("IGUI_MQ_UI_PointsN", D.num(v)) or D.num(v)
+    local titleW, scoreW, dW = D.textW(title, UIFont.Medium), D.textW(score, UIFont.Small), deltaW()
+    local inline = titleW + 12 + scoreW + dW <= iw
+    local gap = nil
+    for _, r in ipairs(rank > 1 and rows or {}) do
+        if tonumber(r.r) == rank - 1 and tonumber(r.v) then gap = getText("IGUI_MQ_UI_BoardGap", D.num(r.v - v), tostring(r.r)) end
+    end
+    local gapRight = gap ~= nil and inline and titleW + 12 + scoreW + dW + 16 + D.textW(gap, UIFont.Small) <= iw
+    if gap ~= nil and not gapRight then hint(gap, "textMuted") end
+    if bd.id == "points" and period == "season" then
+        local min = tonumber(C.defs().cfg.rewards and C.defs().cfg.rewards.participationMin) or 0
+        if v >= min then
+            hint(getText("IGUI_MQ_UI_ParticipationDone"), D.EXTRA.success)
+        else
+            hint(getText("IGUI_MQ_UI_ParticipationLeft", D.num(min - v)), "textMuted")
+        end
+    end
+    local topH = inline and mh or (mh + 2 + lh)
+    local h = topH + #hints * (lh + 2) + (#hints > 0 and 4 or 0) + 2 * pad
+    b:card(x, y, w, h, "accent")
+    local ty = y + pad
+    b:text(x + pad, ty, title, "text", UIFont.Medium)
+    local sx, sy = x + pad + titleW + 12, ty + mh - lh
+    if not inline then sx, sy = x + pad, ty + mh + 2 end
+    b:text(sx, sy, score, D.EXTRA.gold, nil)
+    delta(b, sx + scoreW + dW, sy, me.d)
+    if gapRight then b:textRight(x + w - pad, ty + mh - lh, gap, "textMuted", nil) end
+    local hy = ty + topH + 4
+    for _, l in ipairs(hints) do
+        b:text(x + pad, hy, l[1], l[2], nil)
+        hy = hy + lh + 2
+    end
+    addStop(stops, x, y, w, h, rank, title, C.state and C.state.title or nil, v)
+    return y + h + GAP
 end
 
 -- the header band over ranks 4+, on the columns of row(): rank, player, score (the change column needs none)
@@ -216,8 +272,8 @@ local function rowsHead(b, L, x, y, w)
 end
 
 -- ===== keyboard / gamepad focus over the drawn podium and rows (UI ARCHITECTURE 3.10) =====
--- One invisible control covers the ranks: _focusKind "button", an internal cursor over the stops in rank order
--- (1, 2, 3, 4 ... 50, then my row). Up/Left and Down/Right move one stop; at either end they return false so
+-- One invisible control covers my card and the ranks: _focusKind "button", an internal cursor over the stops (my
+-- card, then 1, 2, 3, 4 ... 50 in rank order). Up/Left and Down/Right move one stop; at either end they return false so
 -- the Focus engine moves to the previous / next target. focusRect frames the current stop, focusLabel gives
 -- "#rank full name [title] value" (composed at layout). Mouse events pass through to the canvas and buttons.
 
@@ -347,11 +403,11 @@ local function boardView(b, page, x, y, w, bd, period, e)
     local rows = type(data.rows) == "table" and data.rows or {}
     local stops = {}
     local ranksTop = y + 4
-    y = podium(b, x, y + 22, w, rows, stops)
     local me = data.me
     local myRank = type(me) == "table" and tonumber(me.r) or nil
-    -- ranks 4+ in one list box with a header (design r11 B); my own row inside it keeps the gold frame of the pinned
-    -- row below
+    y = myCard(b, x, y + 4, w, rows, me, bd, period, stops)
+    y = podium(b, x, y + 4, w, rows, stops)
+    -- ranks 4+ in one list box with a header (design r11 B); my own row inside it gets a gold frame
     local L = nil
     for _, r in ipairs(rows) do
         if (tonumber(r.r) or 0) > 3 then
@@ -362,41 +418,22 @@ local function boardView(b, page, x, y, w, bd, period, e)
                 b:listSep(L, y)
             end
             if myRank ~= nil and tonumber(r.r) == myRank then b:card(x, y, w, D.fontH() + 10, D.EXTRA.gold) end
-            y = row(b, x, y, w, r, nil, nil, stops)
+            y = row(b, x, y, w, r, stops)
         end
     end
     if L ~= nil then y = b:listEnd(L, y) end
-    y = y + 6
-    if type(me) == "table" and me.r ~= nil then
-        local meName = getText("IGUI_MQ_UI_BoardMe", tostring(s and s.user or ""))
-        local my = { r = me.r, v = me.v, d = me.d, n = meName, full = meName, t = s and s.title or nil }
-        y = row(b, x, y, w, my, D.EXTRA.gold, "#" .. tostring(me.r), stops) + 2
-        local hints = {}
-        for _, r in ipairs(rows) do
-            if tonumber(r.r) == tonumber(me.r) - 1 and tonumber(r.v) and tonumber(me.v) then
-                hints[#hints + 1] = { getText("IGUI_MQ_UI_BoardGap", D.num(r.v - me.v), tostring(r.r)), "textMuted" }
-            end
-        end
-        if bd.id == "points" and period == "season" then
-            local min = tonumber(C.defs().cfg.rewards and C.defs().cfg.rewards.participationMin) or 0
-            if (tonumber(me.v) or 0) >= min then
-                hints[#hints + 1] = { getText("IGUI_MQ_UI_ParticipationDone"), D.EXTRA.success }
-            else
-                hints[#hints + 1] = { getText("IGUI_MQ_UI_ParticipationLeft", D.num(min - (tonumber(me.v) or 0))), "textMuted" }
-            end
-        end
-        for _, hnt in ipairs(hints) do y = b:para(x, y, hnt[1], w, hnt[2]) end
-    else
-        y = b:para(x, y, getText("IGUI_MQ_UI_BoardNotRanked"), w, "textMuted")
-    end
     P.placeRanks(page, ranksTop, stops)
+    return y + GAP
+end
+
+-- when the board was built and how often (design 2026-12-12: on the title row); nil without rows to show
+local function updated(e, period)
+    local data = e and e.data or nil
+    if data == nil or e.status == "error" or (#(data.rows or {}) == 0 and data.me == nil) then return nil end
     local bcfg = C.defs().cfg.boards or {}
     local every = period == "season" and (bcfg.rebuildSeasonMs or 300000) or (bcfg.rebuildTotalMs or 1800000)
     local mins = tostring(math.floor(every / 60000))
-    local foot = tonumber(data.at) and getText("IGUI_MQ_UI_BoardUpdated", D.clock(data.at), mins)
-        or getText("IGUI_MQ_UI_BoardEvery", mins)
-    y = b:para(x, y + 6, foot, w, "textFaint")
-    return y + GAP
+    return tonumber(data.at) and getText("IGUI_MQ_UI_BoardUpdated", D.clock(data.at), mins) or getText("IGUI_MQ_UI_BoardEvery", mins)
 end
 
 local function rewardsView(b, page, x, y, w)
@@ -463,21 +500,20 @@ function P.layout(page)
     local x, y = PAD, PAD
     local UI, theme = page.UI, page.theme
     page.view, page.period = page.view or "board", page.period or "season"
+    page.ptab = page.ptab or "season"
+    -- a tab picked since the last pass (D.tabs only sets page.ptab): switch the view and ask for that board
+    if page.ptab ~= (page.view == "rewards" and "rewards" or page.period) then P.onPeriod(page, { internal = page.ptab }) end
     local defs = C.defs()
     local bd, period, cats = P.select(page, defs)
     local e = bd and C.board(bd.id, period) or nil
     local chips = {}
     if page.view == "board" and e ~= nil and e.status == "loading" then chips[1] = { getText("IGUI_MQ_UI_Loading"), "textMuted" } end
+    local upd = page.view == "board" and updated(e, period) or nil
+    if upd ~= nil then chips[#chips + 1] = { upd, "textFaint" } end
     y = b:header(x, y, x + w, getText("IGUI_MQ_UI_Boards"), chips)
     local tabs = {}
-    for _, id in ipairs({ "season", "total", "rewards" }) do
-        local active = (id == "rewards" and page.view == "rewards") or (page.view == "board" and page.period == id)
-        local btn = page.pool:button("period:" .. id, UI, theme, getText("IGUI_MQ_UI_Period_" .. id), page, P.onPeriod,
-            "chip", active)
-        btn.internal = id
-        tabs[#tabs + 1] = btn
-    end
-    y = D.placeRow(tabs, x, y, x + w) + GAP
+    for _, id in ipairs({ "season", "total", "rewards" }) do tabs[#tabs + 1] = { id = id, label = getText("IGUI_MQ_UI_Period_" .. id) } end
+    y = D.tabs(page, "period", tabs, "ptab", x, y, w)
     y = seasonBanner(b, x, y, w, C.state)
     if page.view == "rewards" then
         y = rewardsView(b, page, x, y, w)
@@ -513,7 +549,7 @@ function P.layout(page)
 end
 
 P.spec = {
-    id = "boards", label = "IGUI_MQ_UI_NavBoards", icon = "chart", group = "main", order = 40, ticking = true,
+    id = "boards", label = "IGUI_MQ_UI_NavBoards", icon = "chart", group = "results", order = 40, ticking = true,
     build = function(page) D.scrollPage(page) end,
     layout = function(page) MinidoracatQuest.PageBoards.layout(page) end,
     onShow = function(page) MinidoracatQuest.PageBoards.ask(page) end,

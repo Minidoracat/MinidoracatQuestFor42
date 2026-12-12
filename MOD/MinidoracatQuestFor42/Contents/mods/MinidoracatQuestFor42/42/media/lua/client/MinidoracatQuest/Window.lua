@@ -1,9 +1,13 @@
--- MinidoracatQuest/Window.lua: the main window (ARCHITECTURE 7): left NavList W.nav (daily, weekly, achievements,
---   boards, my records; separate group: settings) and, anchored to the bottom of the nav column, a second NavList
---   W.navAdmin with the admin rows (shown only when state.admin; one selection across both lists), right content,
---   opaque window. Pages register a spec { id, label (translation key), icon, group = "main" | "tail" | "admin",
+-- MinidoracatQuest/Window.lua: the main window (ARCHITECTURE 7): at the top of the nav column the points balance
+--   button W.balBtn (opens the points page; shown while that page is listed), below it the NavList W.nav with two
+--   titled groups ("Quests": daily, weekly, hordes, contracts; "Results": achievements, boards, my records, points)
+--   and, anchored to the bottom of the nav column, a second NavList W.navAdmin with settings and the admin rows (those
+--   only when state.admin; one selection across both lists), right content, opaque window (design 2026-12-12).
+--   Pages register a spec { id, label (translation key), icon, group = "quests" | "results" | "tail" | "admin",
 --   admin?, build(page), layout(page), onShow(page)?, onHide(page)?, ticking? }. Layout runs only when data
 --   changed, the window was resized, or (ticking pages) every 30 s for countdown text - never per frame.
+--   W.select(id, anchor) opens a page scrolled to a section its layout marked with D.mark (page.want = anchor
+--   while that layout runs: the points page takes a tab id).
 --   Admin pages hook in with MinidoracatQuest.ClientUI.registerAdminPage(spec): spec.show(host), spec.hide(),
 --   spec.resize(w, h), spec.onReply(payload); host = { UI, theme, parent, x, y, width, height, D }.
 --   Opening sends watch {on=true}, closing {on=false}; showing daily or achievements sends seen.
@@ -85,9 +89,25 @@ local function navKey()
     return table.concat(ids, ",")
 end
 
+-- the balance button (design 2026-12-12): the label on the left, the balance in gold on the right. The framework
+-- Button centres one title, so this one has none and draws both here; the label is cut first, never the number
+function W.balRender(btn)
+    local font, lh = UIFont.Small, D.fontH(UIFont.Small)
+    local ty = math.floor((btn.height - lh) / 2)
+    local amt = D.num(C.balance(C.state))
+    local aw = D.textW(amt, font)
+    local c, g = W.theme.colors.text, D.EXTRA.gold
+    btn:drawText(D.fit(W.UI, getText("IGUI_MQ_UI_Balance"), btn.width - 28 - aw, font), 8, ty, c.r, c.g, c.b, c.a or 1, font)
+    btn:drawTextRight(amt, btn.width - 8, ty, g.r, g.g, g.b, g.a or 1, font)
+end
+
 function W.navWidth()
-    local w = 0
-    for _, s in ipairs(W.specs) do w = math.max(w, D.textW(getText(s.label))) end
+    -- - 6: navW is w + 46 and the balance button navW - 12, so it holds 8 + label + 12 + "999,999" + 8
+    local w = D.textW(getText("IGUI_MQ_UI_Balance"), UIFont.Small) + D.textW("999,999", UIFont.Small) - 6
+    for _, k in ipairs({ "IGUI_MQ_UI_NavGroupQuests", "IGUI_MQ_UI_NavGroupResults" }) do
+        w = math.max(w, D.textW(getText(k), UIFont.Small))
+    end
+    for _, s in ipairs(W.specs) do w = math.max(w, D.textW(getText(s.label), UIFont.Small)) end
     return math.max(120, math.min(240, w + 8 + 16 + 6 + 16))
 end
 
@@ -105,65 +125,84 @@ end
 
 -- load order is alphabetical (Admin*.lua first), so rows are placed by spec.order, not registration order
 local function navItems()
-    local by = { main = {}, tail = {}, admin = {} }
+    local by = { quests = {}, results = {}, tail = {}, admin = {} }
     for _, s in ipairs(W.specs) do
         if listed(s) then
             local item = { id = s.id, label = getText(s.label), icon = s.icon, order = s.order or 100 }
-            insertByOrder(by[s.group] or by.main, item, item.order)
+            insertByOrder(by[s.group] or by.results, item, item.order)
         end
     end
     return by
 end
 
--- W.nav: main, then settings in its own group (an empty group is left out)
+-- W.nav: the "Quests" and "Results" groups, each with its title (an empty group is left out)
 function W.navGroups()
     local by, out = navItems(), {}
-    if #by.main > 0 then out[#out + 1] = { items = by.main } end
-    if #by.tail > 0 then out[#out + 1] = { items = by.tail } end
+    if #by.quests > 0 then out[#out + 1] = { title = getText("IGUI_MQ_UI_NavGroupQuests"), items = by.quests } end
+    if #by.results > 0 then out[#out + 1] = { title = getText("IGUI_MQ_UI_NavGroupResults"), items = by.results } end
     return out
 end
 
--- W.navAdmin: the admin rows, a list of their own at the bottom of the nav column (the framework NavList has
--- no bottom anchoring or spacer row); {} for a non-admin
+-- W.navAdmin: settings, then the admin rows (state.admin only), a list of their own at the bottom of the nav column
+-- (the framework NavList has no bottom anchoring or spacer row)
 function W.adminNavGroups()
-    local items = navItems().admin
+    local by = navItems()
+    local items = by.tail
+    for _, it in ipairs(by.admin) do items[#items + 1] = it end
     return #items > 0 and { { items = items } } or {}
 end
 
-W.ADMIN_GAP = 12   -- at least this far below the last Settings row; else anchored 6 px above the bottom
+W.ADMIN_GAP = 12   -- at least this far below the last nav row; else anchored 6 px above the bottom
 
--- place the admin list at the bottom of the nav column, never over the rows above it
+-- the balance button on top (while the points page is listed), the main list below it, the settings / admin list at
+-- the bottom of the nav column, never over the rows above it
 function W.placeNav()
-    local nav, adm, win = W.nav, W.navAdmin, W.win
+    local nav, adm, win, bal = W.nav, W.navAdmin, W.win, W.balBtn
     if nav == nil or adm == nil or win == nil then return end
+    local top = win:contentTop() + 6
+    if bal ~= nil then
+        local ex = W.spec("exchange")
+        local on = ex ~= nil and listed(ex)
+        bal:setVisible(on)
+        bal:setWidth(W.navW - 12)
+        if on then top = top + bal.height + 8 end
+    end
+    nav:setY(top)
     local h = adm:getHeight()
+    local low = nav:getY() + nav:getHeight() + W.ADMIN_GAP
     adm:setX(0)
-    adm:setY(math.max(nav:getY() + nav:getHeight() + W.ADMIN_GAP, win.height - h - 6))
+    adm:setY(math.max(low, win.height - h - 6))
+    -- the window is never shorter than the nav column (the balance, two group titles, the bottom list), so the
+    -- settings / admin rows stay on it; as far as the screen allows
+    win.minHeight = math.max(W.baseMinH or 0, math.min(low + h + 6, getCore():getScreenHeight() - 40))
+    if win.height < win.minHeight then
+        win:setHeight(win.minHeight)
+        W.layout()   -- the pages get the new height; its placeNav finds the window tall enough
+    end
 end
 
 -- one selection across both lists: the one holding the page gets it, the other is cleared (silent; NavList
 -- ignores an id it does not list)
 local function markNav(id)
     local spec = W.spec(id)
-    local onAdmin = spec ~= nil and spec.group == "admin"
+    local onAdmin = spec ~= nil and (spec.group == "admin" or spec.group == "tail")
     W.nav:setSelected((not onAdmin) and id or nil, true)
     W.navAdmin:setSelected(onAdmin and id or nil, true)
 end
 
 -- Down past W.nav's last row lands on W.navAdmin's first row; Up past W.navAdmin's first row lands on W.nav's
--- last row. A NavList returns false at its edge and the Focus engine then stays on it for the keyboard (Focus.lua
--- handle: moveInGroup on a single target), so the hop is wrapped onto our two instances only; the joypad asks the
--- same onFocusKey first (Focus.onJoypadDir). Anything else, and a hidden W.navAdmin (not an admin), keeps the
--- NavList's own behaviour.
+-- last row; Up past W.nav's first row lands on the balance button and Down from it on W.nav's first row. A NavList
+-- returns false at its edge and the Focus engine then stays on it for the keyboard (Focus.lua handle: moveInGroup on
+-- a single target), so the hop is wrapped onto our instances only; the joypad asks the same onFocusKey first
+-- (Focus.onJoypadDir). Anything else, and a hidden target, keeps the control's own behaviour.
 local function hopAtEdge(from, to, edgeKey, landKey)
     local own = from.onFocusKey
-    if type(own) ~= "function" then return end
     from.onFocusKey = function(self, key)
-        if own(self, key) then return true end
+        if type(own) == "function" and own(self, key) then return true end
         if key ~= edgeKey or not to:isVisible() then return false end
         local Focus = W.UI and W.UI.Focus
         if not (Focus and Focus.focusControl and Focus.focusControl(to, true)) then return false end
-        to:onFocusKey(landKey)   -- Home / End: the first / last usable row
+        if landKey ~= nil then to:onFocusKey(landKey) end   -- Home / End: the first / last usable row
         return true
     end
 end
@@ -177,6 +216,7 @@ function W.defaultSize()
     local sw, sh = core:getScreenWidth(), core:getScreenHeight()
     local content = math.max(640, math.min(1000, math.floor(sw * 0.5)))
     local h = math.max(460, math.min(1000, math.floor(sh * 0.82)))
+    if W.win ~= nil and W.win.minHeight ~= nil then h = math.max(h, W.win.minHeight) end   -- the nav column (W.placeNav)
     return math.min(content + W.navWidth(), sw - 40), math.min(h, sh - 40)
 end
 
@@ -215,8 +255,13 @@ function W.build(UI)
         onClose = function() MinidoracatQuest.Window.onClosed() end })
     win.onEscape = function() win:close() end
     W.win, W.UI, W.theme, W.pages = win, UI, theme, {}
+    W.baseMinH = win.minHeight
     W.navW = W.navWidth()
     local top = win:contentTop()
+    W.balBtn = UI.Button.new({ x = 6, y = top + 6, width = W.navW - 12, title = "",
+        theme = theme, target = W, onClick = function() MinidoracatQuest.Window.select("exchange") end })
+    W.balBtn.render = W.balRender
+    win:addChild(W.balBtn)
     W.nav = UI.NavList.new({ x = 0, y = top + 6, width = W.navW, groups = W.navGroups(), selected = W.current,
         theme = theme, target = W, onSelect = function(_, id) MinidoracatQuest.Window.select(id) end })
     win:addChild(W.nav)
@@ -228,6 +273,8 @@ function W.build(UI)
     markNav(W.current)
     hopAtEdge(W.nav, W.navAdmin, Keyboard.KEY_DOWN, Keyboard.KEY_HOME)
     hopAtEdge(W.navAdmin, W.nav, Keyboard.KEY_UP, Keyboard.KEY_END)
+    hopAtEdge(W.nav, W.balBtn, Keyboard.KEY_UP, nil)
+    hopAtEdge(W.balBtn, W.nav, Keyboard.KEY_DOWN, Keyboard.KEY_HOME)
     W.navKey = navKey()
     W.divider = ISPanel:new(W.navW, top, 1, h - top)
     W.divider:initialise()
@@ -241,8 +288,8 @@ function W.build(UI)
     if ISLayoutManager and ISLayoutManager.RegisterWindow then
         pcall(ISLayoutManager.RegisterWindow, "MinidoracatQuestWindow", UI.Window, win)
     end
-    W.placeReset()
     W.placeNav()
+    W.placeReset()   -- after the nav: its minimum height is part of the default
 end
 
 local function contentRect()
@@ -276,11 +323,21 @@ local function call(page, fname)
 end
 
 function W.layoutPage(page)
-    page.dirty, page.laidAt = false, getTimestampMs()
+    page.dirty, page.laidAt, page.anchors, page.recordsLoading = false, getTimestampMs(), nil, nil
     call(page, "layout")
+    -- a jump made while this page waited for its records: the page was short and the scroll clamped. Jump again once
+    -- they are in, unless the player scrolled since (D.recordsWait sets recordsLoading)
+    local j = page.jumpLater
+    if j ~= nil and not page.recordsLoading then
+        page.jumpLater = nil
+        if C.records ~= nil and page.sp:getYScroll() == j.scroll then D.jump(page, j.anchor) end
+    end
 end
 
-function W.select(id)
+-- W.select(id) or W.select(id, anchor): the optional anchor comes through ... (Kahlua does not fill a fixed parameter
+-- a caller left out with nil; verify_mod 1c)
+function W.select(id, ...)
+    local anchor = ...
     local spec = W.spec(id) or W.specs[1]
     if spec == nil or W.win == nil then return end
     if spec.admin and not isAdmin() then spec = W.spec("daily") or W.specs[1] end
@@ -294,8 +351,13 @@ function W.select(id)
     markNav(spec.id)
     local page = W.pages[spec.id] or newPage(spec)
     page.parent:setVisible(true)
+    page.want, page.jumpLater = anchor, nil
     W.layoutPage(page)
+    local waiting = page.recordsLoading
     call(page, "onShow")
+    if anchor ~= nil then D.jump(page, anchor) end
+    page.want = nil
+    page.jumpLater = (anchor ~= nil and waiting) and { anchor = anchor, scroll = page.sp:getYScroll() } or nil
     W.maybeSeen()
 end
 
@@ -313,8 +375,8 @@ function W.open(id)
     C.send("watch", { on = true })
     if C.state == nil and not C.helloWaiting then C.hello() end
     W.syncNav()
-    W.placeReset()   -- the default follows the screen size and the nav width (admin entry)
     W.placeNav()
+    W.placeReset()   -- the default follows the screen size, the nav width (admin entry) and its height
     W.select(id or W.current)
     return true
 end
@@ -350,8 +412,8 @@ function W.layout()
         D.resizePage(page)
         call(page, "onResize")
     end
-    W.placeReset()
     W.placeNav()
+    W.placeReset()
 end
 
 function W.syncNav()

@@ -32,6 +32,7 @@ Daily and weekly quests, achievements, season leaderboards and titles; pair it w
 [list]
 [*] [b]Hotkey[/b]: unbound by default. Set "Open / close Quests & Achievements" under "Minidoracat Quests & Achievements" in Options > Key Bindings; "Collapse / expand the tracker panel" in the same group folds the tracker panel.
 [*] [b]Number on the toolbar icon[/b]: completions and unlocks you have not seen yet; it clears when you open the Daily quests or Achievements page.
+[*] [b]Left column[/b]: pages are grouped into "Quests" and "Progress"; your points balance is always at the top and takes you to the Points page; "Settings" is at the bottom left, with "Admin" under it for admins.
 [*] [b]Window size[/b]: drag the bottom-right corner and the game remembers it; when the size differs from the default, "Reset size" in the title bar brings it back.
 [/list]
 === 🧰 Daily quests
@@ -42,6 +43,8 @@ Daily and weekly quests, achievements, season leaderboards and titles; pair it w
 [*] [b]1 server-wide quest[/b]: one a day with the same target for everyone; the page shows how many players finished it today. Experience quests are never the server-wide quest (XP is multiplied by profession bonuses, so matching professions are much faster), and neither are quests not everyone can do: a set weapon type, driving, hunting or night fishing.
 [*] [b]Progress[/b]: counts from the moment the quest appears; earlier play does not count.
 [*] [b]Reset[/b]: at the daily reset; unfinished quests expire. The top of the page shows the time left.
+[*] [b]Today card[/b]: the top of the daily page shows how many you finished today and how many more count the day toward your streak, next to this week's seven days.
+[*] [b]Quest cards[/b]: the first line has the theme, name and points, the second the progress, "Track" and "Swap quest"; a finished quest reads "Credited +N points".
 [/list]
 [h3]Points[/h3]
 [table]
@@ -58,7 +61,7 @@ Daily and weekly quests, achievements, season leaderboards and titles; pair it w
 [*] [b]Swap quest[/b]: swap 1 personal quest per day for free; a quest with progress asks first (the progress cannot be restored); the server-wide quest cannot be swapped.
 [*] [b]Swap again for points[/b]: once the free swap is used, you can swap again for points (50 points each by default, up to 3 more a day). The button shows the price and asks before it spends; when you are short, the button's place says how many points you still need.
 [*] [b]XP quests[/b]: "Earn N XP" quests only go to a skill with a profession or trait XP bonus that is below level 10 (the game gives no XP at 10, and a quarter without a bonus); otherwise another quest of the same theme comes, also when you swap.
-[*] [b]Preferred themes[/b]: pick up to 3 themes under Settings; each day 2 quests come from your themes and 1 from all themes. When a preferred theme has no quest left for the day, that slot draws from your other preferred themes.
+[*] [b]Preferred themes[/b]: pick up to 3 themes under Settings; each day 2 quests come from your themes and 1 from all themes. When a preferred theme has no quest left for the day, that slot draws from your other preferred themes. Until you pick, the daily page reminds you, and "Pick themes..." takes you to Settings.
 [*] [b]No preferences[/b]: the three slots draw one each from Combat, Production (Building, Crafting, Cooking, Tailoring, Mechanics & Electrical) and Outdoors (Farming, Animal Care, Fishing & Trapping, Foraging, Exploration).
 [*] [b]When it applies[/b]: change preferences as often as you like; if today's quests already exist, the change applies from the next reset.
 [/list]
@@ -68,7 +71,7 @@ Daily and weekly quests, achievements, season leaderboards and titles; pair it w
 [*] [b]Grace day[/b]: you may miss 1 day per week and it still counts toward the streak; grace resets on Monday.
 [*] [b]Break[/b]: a missed day after the grace is used, with no streak shield held, resets the streak at the next reset.
 [*] [b]Milestones[/b]: each paid once per streak; after a reset you can earn them again.
-[*] [b]Streak shield[/b]: in the streak area, buy 1 shield day for points (200 by default) in advance. When you miss a day and this week's grace day is already used, the shield is used up at the reset and the day still counts toward your streak (a lock on that day's dot).
+[*] [b]Streak shield[/b]: in the streak area of the daily page, or under Uses on the Points page, buy 1 shield day for points (200 by default) in advance. When you miss a day and this week's grace day is already used, the shield is used up at the reset and the day still counts toward your streak (a lock on that day's dot).
 [*] [b]Shield limits[/b]: you can hold 1 day at most and buy another once it is used; at most 1 a week. At most 2 days are covered in a row (1 grace day plus 1 shield day), so missing 3 days still resets the streak, and an unused shield is kept. A day already missed cannot be covered afterwards.
 [/list]
 [table]
@@ -108,10 +111,6 @@ Daily and weekly quests, achievements, season leaderboards and titles; pair it w
 [*] [b]Late is fine[/b]: if you reach the minimum contribution after the goal is reached, you are paid when you do.
 [*] [b]Your contribution[/b]: the page shows what you contributed this week and the minimum.
 [/list]
-[h3]Server-wide donation[/h3]
-[list]
-[*] [b]Donate here[/b]: when the server has the donation on, a "Server-wide donation" block sits under the server goal, where everyone pools points for an extra server-wide horde; see "Sponsored hordes and server-wide donation".
-[/list]
 === 🧰 Hordes
 {{img:13-horde-en.jpg}}
 Once an admin sets up spots, the server can start a horde during its time windows: zombies come at a spot in waves, and every wave cleared in time pays points for its kills.
@@ -128,16 +127,16 @@ Once an admin sets up spots, the server can start a horde during its time window
 [/olist]
 [h3]Where to see it[/h3]
 [list]
-[*] [b]Tracker panel[/b]: a horde row on top shows the place, "Wave W/N" when there is more than one, the countdown ("Starts in", "Waiting", "left" or "Next wave in") and "Cleared N/M"; while the horde is in progress it reads "N joined · N/M cleared", and one kill counts as joining. Only a horde in progress is red; before the start, while waiting for players and during a rest it is orange. It does not use one of the 5 slots and shows even when you track nothing. "Show the tracker panel" in the mod options must be on.
+[*] [b]Tracker panel[/b]: a horde row on top shows the place, "Wave W/N" when there is more than one, the countdown ("Starts in", "Waiting", "left" or "Next wave in") and "Cleared N/M"; while the horde is in progress it reads "N joined · N/M cleared", and one kill counts as joining. Only a horde in progress is red, otherwise orange. It does not use one of the 5 slots and shows even when you track nothing. "Show the tracker panel" in the mod options must be on.
 [*] [b]Hide this horde[/b]: the ✕ at the right end of the horde row's first line hides this horde: the row goes away and this horde's server-wide notices (warning, waves, cleared, failed, cancelled, deaths, MVP) stop; the reminder 2 minutes before the start, your "Horde reward" and the results still come. The next horde shows again, and so does this one after you log in again.
-[*] [b]Daily quests page[/b]: a horde banner under the timed events shows the current state; for 10 minutes after the end it shows the result, the waves cleared, your kills and the points you got. "Hide from tracker" / "Show in tracker" on the banner hides this horde or brings it back, also with a keyboard or controller.
+[*] [b]Daily quests page[/b]: a horde banner at the top shows the current state, with a progress bar while it runs; for 10 minutes after the end it shows the result, the waves cleared, your kills and the points you got. "Hide and mute this horde's notices" on the banner hides this horde (press again to undo), also with a keyboard or controller.
 [*] [b]Map button[/b]: before the start, while waiting for players, in progress and during a rest, the tracker row and the banner have a "Map" button that opens the world map on the spot. It is hidden when the server turns the world map off.
 [*] [b]Minimap[/b]: with Minidoracat MiniMap installed, the minimap marks the area around the spot and names the state (such as "Horde in progress: …").
 [*] [b]Notices[/b]: the warning, each wave appearing, the rest between waves, cleared, failed and cancelled go to everyone; points you get come with a "Horde reward" notice and your kills in the cleared waves. Deaths in the horde and the horde MVP go to everyone too; see "Horde results and notices".
 [/list]
 [h3]Hordes page[/h3]
 {{img:15-hordes-en.jpg}}
-Once the server has automatic or sponsored hordes on or has had a horde, a "Hordes" page appears on the left of the window; sponsoring a horde happens here too.
+Once the server has automatic or sponsored hordes or the server-wide donation on, or has had a horde, a "Hordes" page appears on the left; sponsored hordes and the server-wide donation sit here.
 [list]
 [*] [b]Now[/b]: the same banner as on the daily quests page; with no horde it says so.
 [*] [b]My hordes[/b]: your totals for hordes joined, hordes cleared, horde kills and hordes where you were the top killer.
@@ -214,9 +213,10 @@ When an admin turns on "Players can sponsor a horde" under "Admin > Hordes", the
 [/list]
 [h3]Server-wide donation[/h3]
 {{img:20-donate-en.jpg}}
-Once an admin turns the donation on (off by default), the Weekly quests page gets a "Server-wide donation" block: everyone donates points, and a full round brings an extra server-wide horde.
+Once an admin turns the donation on (off by default), the Hordes page gets a "Server-wide donation" card next to sponsored hordes: everyone donates points, and a full round brings an extra server-wide horde.
 [list]
-[*] [b]Donate[/b]: press "Donate...", at least 10 points each time; the block shows the round's total and what you gave.
+[*] [b]Donate[/b]: press "Donate...", at least 10 points each time; the card shows the round's total and what you gave.
+[*] [b]When a horde is already set[/b]: the card first shows when that horde starts, then the next round's progress; points you donate then count toward the next round.
 [*] [b]Full means a horde[/b]: at 10,000 points an extra horde is set for Saturday 21:00 (sandbox time zone), at least 24 hours after the round fills, otherwise the Saturday after; everyone is told when it fills.
 [*] [b]That horde[/b]: a random spot, a warning 30 minutes before, anyone can fight it. Zombies are 3× as tough and pay 3× the points (Regular 15, Sprinter 24); it pays 1,500 points at most, always less than the target.
 [*] [b]No refunds[/b]: a round not full stays and keeps filling; anything over the target counts toward the next round.
@@ -226,7 +226,7 @@ Once an admin turns the donation on (off by default), the Weekly quests page get
 [/list]
 === 🧰 Squad contracts
 {{img:16-contracts-en.jpg}}
-A few players each stake points as a squad and meet a kill target together within a time limit. The "Squad contracts" page on the left of the window lists the contracts you can start, the squads gathering and your recent contracts. Multiplayer only: single player has no such page.
+A few players each stake points as a squad and meet a kill target together within a time limit. The "Squad contracts" page on the left of the window shows, from the top, the squads gathering, the contracts you can start and your recent contracts. Multiplayer only: single player has no such page.
 [h3]Three contracts[/h3]
 [table]
 [tr][th]Contract[/th][th]Target[/th][th]Time limit[/th][th]Stake[/th][/tr]
@@ -240,8 +240,8 @@ A few players each stake points as a squad and meet a kill target together withi
 [/list]
 [h3]Starting and joining[/h3]
 [olist]
-[*] [b]Start[/b]: press "Start..." on a contract; the confirmation shows the stake, what comes back and the rules, and "Start and stake N points" takes the stake and makes you the leader.
-[*] [b]Gather[/b]: the squad shows under "Squads gathering" for others for 10 minutes, 2 to 6 players a squad. Others press "Join..." and stake the same points.
+[*] [b]Start[/b]: press "Start..." on a contract under "Start a new contract"; the confirmation shows the stake, what comes back and the rules, and "Start and stake N points" takes the stake and makes you the leader.
+[*] [b]Gather[/b]: the squad shows under "Squads gathering" for others for 10 minutes, 2 to 6 players a squad. Each squad shows its leader, the time left to gather, the size that starts it at once, the size below which it breaks up with full refunds, and after the start the time limit, the target per player and the kills you need for a reward. Others press "Stake N and join..." and stake the same points.
 [*] [b]Go[/b]: the clock starts when 6 players are in, or when the leader presses "Start now" (2 players at least). When the 10 minutes run out with 2 or more players it starts too; with fewer the squad breaks up and everyone gets the stake back in full.
 [*] [b]Play together[/b]: the target is met when the squad's kills add up to it in time.
 [/olist]
@@ -263,7 +263,7 @@ A few players each stake points as a squad and meet a kill target together withi
 [*] [b]Pulling your weight[/b]: kills of your own of at least 30% of one player's share: 45 for Hunt, 30 for Melee hunt, 120 for Long haul.
 [*] [b]Example[/b]: a met Hunt with a 100 stake gives 50 back plus a 30 bonus, 80 in all, to those who pulled their weight, and 50 to the rest.
 [*] [b]The bonus counts as earned points[/b]: season, all-time and balance, so it counts for ranks; the stake that comes back only returns to your balance. A met contract where you pulled your weight also counts for the "Contractor" achievement.
-[*] [b]Notices and history[/b]: when it ends every member gets a notice with the result and what came back; "Recent contracts" lists your last 10.
+[*] [b]Notices and history[/b]: when it ends every member gets a notice with the result and what came back; "Recent contracts" lists your last 10, with the squad's result and what you got back in separate columns.
 [/list]
 [h3]Which kills count[/h3]
 [list]
@@ -275,7 +275,7 @@ A few players each stake points as a squad and meet a kill target together withi
 [h3]Where to see it[/h3]
 {{img:17-contract-active-en.jpg}}
 [list]
-[*] [b]Squad contracts page[/b]: while running it shows the time left, the squad's kills against the target and each member's kills.
+[*] [b]Squad contracts page[/b]: while running it shows the time left, the squad's kills against the target, whether you reached the reward bar yourself, and each member's kills.
 [*] [b]Tracker panel[/b]: a running contract adds a row under the horde row with the contract, the time left and the squad's progress; it does not use one of the 5 slots.
 [*] [b]Server restart[/b]: time while the server is down does not count, so no time is lost; the clock goes on as soon as the server is up.
 [/list]
@@ -308,6 +308,7 @@ A few players each stake points as a squad and meet a kill target together withi
 [/table]
 [list]
 [*] [b]About 115 in total[/b]: 114 built in; a server may add custom achievements or achievements from other mods. Each category button shows unlocked/total.
+[*] [b]Filters[/b]: "All / Upgradable / Tracking" under the categories: Upgradable lists achievements below their top tier (hidden ones not yet unlocked excluded), Tracking only the ones you track.
 [*] [b]Next tier[/b]: every achievement shows the next tier's threshold and points.
 [*] [b]How the five tiers work[/b]: for counts, Legend V is 2.5 times Platinum IV; skill achievements are skill levels 2 / 4 / 6 / 8 / 10 (Fitness and Strength 6 to 10), so a skill title comes at level 8. Admins can add up to 10 tiers.
 [*] [b]One-life achievements[/b]: those marked "One life" use this life's stats and start over after death; the rest use your all-time totals across characters.
@@ -331,7 +332,7 @@ A few players each stake points as a squad and meet a kill target together withi
 [h3]Titles[/h3]
 [list]
 [*] [b]Earned from[/b]: top achievement tiers, hidden achievements, a 30-day streak, newcomer quests and season rewards, or bought with points (see "Points").
-[*] [b]Use one[/b]: pick one on the My records page (titles bought with points can also be worn with "Wear" on the Points page); one at a time, or none. A server-wide notice names the title that unlock earned.
+[*] [b]Use one[/b]: pick one on the My records page (titles bought with points can also be worn with "Wear" under "Titles & colours" on the Points page); one at a time, or none. A server-wide notice names the title that unlock earned.
 [*] [b]My titles[/b]: My records lists every title you have, how you got it and when, newest first; the one you use says "In use". Times are recorded from the version that added this list; titles you got before show "Early".
 [*] [b]All titles for admins[/b]: the admin panel's read-only Titles tab lists every title and what earns it; titles of switched-off achievements show "(off)", changed text "(custom)", and hidden achievements add the hint players see. To change a title's text, press Edit on the Achievements tab.
 [*] [b]Revoked or cleared[/b]: when an admin revokes achievement tiers, the titles those tiers gave go too (also after the text was changed, or the achievement switched off); a tier whose title is left empty in the achievement editor gives no title.
@@ -369,9 +370,10 @@ A few players each stake points as a squad and meet a kill target together withi
 [tr][td]Professions[/td][td]Boards added by other mods[/td][/tr]
 [/table]
 [list]
-[*] [b]Season and All-time[/b]: Season boards use this season's amounts, All-time boards your totals.
-[*] [b]Each page[/b]: the top 50, plus your rank, how it changed and how much more you need for the next rank.
-[*] [b]Updates[/b]: Season boards every 5 minutes, All-time boards every 30 minutes; the page shows the last update.
+[*] [b]Season, All-time, Season rewards[/b]: three tabs under the categories; Season boards use this season's amounts, All-time boards your totals.
+[*] [b]Your rank card[/b]: under the categories, above the top three, a "You (#N)" card shows your score, how your rank changed and the gap to the rank above, plus your progress toward the participation reward on the season points board; off the board, it says so.
+[*] [b]Each page[/b]: the top 50.
+[*] [b]Updates[/b]: Season boards every 5 minutes, All-time boards every 30 minutes; the title row shows the last update.
 [*] [b]Not ranked[/b]: accounts offline for 180 days (data is kept) and accounts an admin removed from the leaderboards.
 [*] [b]Anonymous[/b]: turn it on under Settings; you are still ranked, others see "Anonymous survivor" and no title, admins see "Name (anonymous)".
 [/list]
@@ -426,25 +428,24 @@ A few players each stake points as a squad and meet a kill target together withi
 [/list]
 === 🧰 Points
 {{img:06-exchange-en.jpg}}
-The Points page on the left of the window shows what your points can do. Servers without the Economy mod and single player have it too: it is listed while any use for points is on, the server can exchange, or you have points history.
+The Points page on the left of the window shows what your points can do; the points balance at the top of the left column opens it too. Servers without the Economy mod and single player have it too: it is listed while any use for points is on, the server can exchange, or you have points history.
 [list]
-[*] [b]Points balance[/b]: the points you can spend, with your points earned this season and all-time below.
-[*] [b]Uses for points[/b]: the uses this server has on and their prices; the buttons take you to the Daily quests, Weekly quests, Hordes or Squad contracts page, or open the exchange window.
-[*] [b]Point titles[/b]: titles you can only get with points; see below.
-[*] [b]Title colour[/b]: spend points on another colour for your title; see below.
-[*] [b]Points history[/b]: your last 10 spends, refunds and exchanges for Survivor Coins.
+[*] [b]Points balance[/b]: at the top of the page, the points you can spend, with your points earned this season and all-time beside it.
+[*] [b]"Uses" tab[/b]: the uses this server has on and their prices, split into "Use here" (streak shield, Survivor Coins) and "Use on its page"; the "Go to ..." buttons scroll straight to that part of the page.
+[*] [b]"Titles & colours" tab[/b]: titles you can only get with points, and points for another title colour; see below.
+[*] [b]"Points history" tab[/b]: your last 10 spends, refunds and exchanges for Survivor Coins.
 [/list]
 [h3]Uses for points[/h3]
 [table]
 [tr][th]Use[/th][th]Default price[/th][th]How often[/th][th]Where[/th][/tr]
 [tr][td]Swap quest[/td][td]50 points[/td][td]Up to 3 more a day after the free one[/td][td]The quest cards on Daily quests[/td][/tr]
-[tr][td]Streak shield[/td][td]200 points[/td][td]Hold 1 day at most, buy 1 a week at most[/td][td]The streak area on Daily quests[/td][/tr]
-[tr][td]Point titles[/td][td]1,000 / 2,000 / 3,500 / 5,000 points; this season's title 1,500 points[/td][td]Once per title[/td][td]The Points page[/td][/tr]
-[tr][td]Title colour[/td][td]300 points[/td][td]Lasts 7 days[/td][td]The Points page[/td][/tr]
+[tr][td]Streak shield[/td][td]200 points[/td][td]Hold 1 day at most, buy 1 a week at most[/td][td]The streak area on Daily quests, or Uses on the Points page[/td][/tr]
+[tr][td]Point titles[/td][td]1,000 / 2,000 / 3,500 / 5,000 points; this season's title 1,500 points[/td][td]Once per title[/td][td]Titles & colours on the Points page[/td][/tr]
+[tr][td]Title colour[/td][td]300 points[/td][td]Lasts 7 days (multiplayer only)[/td][td]Titles & colours on the Points page[/td][/tr]
 [tr][td]Sponsor a horde[/td][td]600 / 1,200 / 2,500 points (three difficulties) pooled by several players[/td][td]1 a day at most[/td][td]The Hordes page (once an admin turns it on)[/td][/tr]
-[tr][td]Server-wide donation[/td][td]At least 10 points each; 10,000 from the server brings a horde[/td][td]No limit[/td][td]The Weekly quests page (once an admin turns it on)[/td][/tr]
+[tr][td]Server-wide donation[/td][td]At least 10 points each; 10,000 from the server brings a horde[/td][td]No limit[/td][td]The Hordes page (once an admin turns it on)[/td][/tr]
 [tr][td]Squad contracts[/td][td]A 100 / 150 / 250 point stake[/td][td]3 per player per day[/td][td]The Squad contracts page (multiplayer only)[/td][/tr]
-[tr][td]Survivor Coins[/td][td]1 point = 1 Survivor Coin[/td][td]Up to 100 points per player per day[/td][td]The Points page (Economy mod, multiplayer only)[/td][/tr]
+[tr][td]Survivor Coins[/td][td]1 point = 1 Survivor Coin[/td][td]Up to 100 points per player per day[/td][td]Uses on the Points page (Economy mod, multiplayer only)[/td][/tr]
 [/table]
 [list]
 [*] [b]Ranks stay[/b]: spent points only come off your points balance; points earned this season and all-time stay the same, so your leaderboard ranks do not change.
@@ -462,14 +463,15 @@ The Points page on the left of the window shows what your points can do. Servers
 [h3]Title colour[/h3]
 {{img:21-title-color-en.jpg}}
 [list]
-[*] [b]Change the colour[/b]: for 300 points your title over your head and in chat turns from gold to Blue, Green, Purple, Coral or White for 7 days.
+[*] [b]Change the colour[/b]: for 300 points your title over your head and in chat turns from gold to Blue, Green, Purple, Coral or White for 7 days. Each colour has a row, and its button shows the days and the points.
+[*] [b]Multiplayer only[/b]: single player draws no title over your head, so there this part only says title colours show on multiplayer servers; you cannot rent one.
 [*] [b]Preview[/b]: the top of the block previews the colour on the title you wear; with no title it says "Choose a title first".
 [*] [b]Ending[/b]: after 7 days it goes back to gold by itself. With less than a day left, you get one reminder when you log in.
 [*] [b]Changing again[/b]: picking another colour before then starts a new 7 days from that moment; the time left is not paid back.
 [*] [b]Back to gold[/b]: any time, free; the time left is not paid back.
 [/list]
 [h3]Exchanging for Survivor Coins[/h3]
-The server needs Minidoracat Economy (multiplayer only). Uses for points shows how much you can still exchange today; press "Exchange for survivor coins...".
+The server needs Minidoracat Economy (multiplayer only). The Uses tab of the Points page shows how much you can still exchange today; press "Exchange for survivor coins...".
 [list]
 [*] [b]Rate[/b]: 1 point = 1 Survivor Coin by default, set by the host.
 [*] [b]Limits[/b]: by default up to 100 points per player per day, at least 10 per exchange; "All available" fills in the smaller of your balance and today's remaining limit.
@@ -483,7 +485,8 @@ The server needs Minidoracat Economy (multiplayer only). Uses for points shows h
 {{img:07-settings-en.jpg}}
 [h3]Settings in the window[/h3]
 [list]
-[*] [b]Quest preferences[/b]: pick up to 3 themes and press Apply; rules under "Daily quests".
+[*] [b]Where[/b]: "Settings" at the bottom left of the window.
+[*] [b]Quest preferences[/b]: pick up to 3 themes and press Apply; rules under "Daily quests". Themes you picked but did not apply stay when you switch pages, with "Not applied yet" beside them.
 [*] [b]Appear anonymous on leaderboards[/b]: you are still ranked, others see "Anonymous survivor", and server-wide notices do not name you; admins can still see who you are. Only applies to this mod's leaderboards and notices: your title over your head and in chat still shows.
 [*] [b]Quests by theme[/b]: at the bottom of the page, "Show" lists each theme's daily and weekly quests with their target ranges at the current difficulty and their points; rare quests are marked. By default only admins see it; once the server owner turns it on under Admin > Quests, players see it too.
 [/list]
@@ -538,7 +541,7 @@ The sandbox page "Minidoracat Quests & Achievements" has three options; everythi
 [/table]
 === ⚙️ Admin panel
 {{img:08-admin-basic-en.jpg}}
-Open "Admin" on the left of the window (its own group at the bottom of the list); only roles listed in the "Admin roles" sandbox option see it, and the server checks every action again.
+Open "Admin" under "Settings" at the bottom left of the window; only roles listed in the "Admin roles" sandbox option see it, and the server checks every action again.
 [h3]How changes work[/h3]
 [list]
 [*] [b]Tabs[/b]: settings come first (General, Achievements, Titles, Quests, Season, Points, Towns, Hordes); after the divider come operations (Players, Report, Balance, History; see "Admin panel: operations tabs"). For Hordes see "Horde settings".

@@ -63,7 +63,9 @@ function P.onApply(page)
     page.prefsRid = C.send("prefs", { themes = table.concat(list, ",") }, function(r)
         page.prefsRid = nil
         if r.ok then
-            page.draft, page.msg = nil, { getText("IGUI_MQ_UI_PrefsSaved"), D.EXTRA.success }
+            -- a choice changed while this was on its way stays a draft
+            if page.draft ~= nil and P.same(page.draft, list) then page.draft = nil end
+            page.msg = { getText("IGUI_MQ_UI_PrefsSaved"), D.EXTRA.success }
         else
             page.msg = { D.codeText(r.code), "errorText" }
         end

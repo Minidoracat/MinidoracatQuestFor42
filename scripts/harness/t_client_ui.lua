@@ -1165,6 +1165,17 @@ return function(T)
     for _, v in ipairs(C.state.prefs or {}) do SPd.draft[#SPd.draft + 1] = v end
     MQ.PageSettings.layout(SPd)
     check(SPd.draft == nil and drewS(SPd, "IGUI_MQ_UI_PrefsDirty") == nil, "a draft equal to the server's is dropped")
+    local realSend, applied = C.send, nil
+    C.send = function(_, _, f) applied = f; return "rid-prefs" end
+    SPd.draft = { "combat" }
+    MQ.PageSettings.onApply(SPd)
+    SPd.draft = MQ.PageSettings.toggle(SPd.draft, "farming")   -- changed while the apply is on its way
+    applied({ ok = true })
+    local keptRace = SPd.draft ~= nil and #SPd.draft == 2
+    MQ.PageSettings.onApply(SPd)
+    applied({ ok = true })
+    C.send = realSend
+    check(keptRace and SPd.draft == nil, "a choice changed while Apply was on its way stays a draft; the applied one clears")
     W.select("settings", "prefs")
     check(SPd.anchors and SPd.anchors.prefs ~= nil, "the prefs anchor is marked")
     check(#errors == 0, "settings draft ran clean " .. tostring(errors[1]))

@@ -157,10 +157,22 @@ function M.client(T, kit)
     end
     check(token("IGUI_MQ_UI_ColorMpOnly") == "textMuted", "multiplayer: the 'others see it' note is muted")
     local realIsClient = isClient
+    pg.tab = "uses"
+    MQ.PageExchange.layout(pg)
+    local mpUses = drew(pg, "IGUI_MQ_UI_UseTitlesSub|")
+    pg.tab = "titles"
     isClient = function() return false end
     MQ.PageExchange.layout(pg)
+    local spNote = token("IGUI_MQ_UI_ColorMpOnly")
+    local spRows = btn(pg, "col:gold") or btn(pg, "col:green") or drew(pg, "IGUI_MQ_UI_ColorRule|")
+        or drew(pg, "IGUI_MQ_UI_ChatTitle|") or drew(pg, "IGUI_MQ_UI_ColorPrice|")
+    pg.tab = "uses"
+    MQ.PageExchange.layout(pg)
+    local spUses = drew(pg, "IGUI_MQ_UI_UseTitlesSub|")
     isClient = realIsClient
-    check(token("IGUI_MQ_UI_ColorMpOnly") == "warning", "single player: the 'only others in multiplayer see it' note warns")
+    pg.tab = "titles"
+    check(spNote == "warning" and not spRows and mpUses and not spUses,
+        "single player: only the colour heading and why (no rent rows, price or preview; the uses row leaves colours out)")
     MQ.PageExchange.layout(pg)
     press(btn(pg, "col:green"))
     local d = kit.dialogs[#kit.dialogs]

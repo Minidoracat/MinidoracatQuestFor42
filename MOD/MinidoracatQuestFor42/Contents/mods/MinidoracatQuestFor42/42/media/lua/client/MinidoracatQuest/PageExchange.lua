@@ -26,10 +26,13 @@ local PAD, GAP = D.PAD, D.GAP
 
 local function ex(s) return type(s) == "table" and type(s.exchange) == "table" and s.exchange or {} end
 local function open(e) return e.available == true and e.enabled ~= false end
+-- the colour for rent: multiplayer only. Single player draws no title over the head nor in chat (Titles.lua), so
+-- there the colour section is only the note why (user 2026-12-12)
+local function colorUse(u) return isClient() and u.color or nil end
 
 function P.shown()
     local s = C.state
-    for _ in pairs(C.uses(s)) do return true end
+    for k in pairs(C.uses(s)) do if k ~= "color" or isClient() then return true end end
     local e = ex(s)
     return open(e) or (type(e.hist) == "table" and #e.hist > 0) or (s ~= nil and type(s.spent) == "table" and #s.spent > 0)
 end
@@ -44,7 +47,7 @@ local TABS = { uses = true, titles = true, log = true }
 -- the Titles and colour tab: titles on sale, the colour for rent, or a rented colour still running (back to gold
 -- stays possible after the colour was switched off)
 local function titlesShown(s, u)
-    return #C.shopTitles(s) > 0 or u.color ~= nil or D.titleColorId(s.titleColor, nil) ~= nil
+    return #C.shopTitles(s) > 0 or colorUse(u) ~= nil or D.titleColorId(s.titleColor, nil) ~= nil
 end
 
 -- ===== balance card: the label and the big balance on one line, the season and all-time sums on the right when they
@@ -155,18 +158,18 @@ local function uses(b, page, x, y, w, s)
             go("useContract", "IGUI_MQ_UI_GoContracts", "contracts", nil) }
     end
     local jumps = #away > 0   -- the "Go to..." note: only rows that open another page
-    local list = C.shopTitles(s)
-    if #list > 0 or u.color ~= nil then
+    local list, col = C.shopTitles(s), colorUse(u)
+    if #list > 0 or col ~= nil then
         local from = nil
         for _, t in ipairs(list) do if from == nil or t.pts < from then from = t.pts end end
-        local cdays = u.color ~= nil and D.days(tonumber(u.color.days) or 0) or nil
+        local cdays = col ~= nil and D.days(tonumber(col.days) or 0) or nil
         local sub
         if from ~= nil and cdays ~= nil then
-            sub = getText("IGUI_MQ_UI_UseTitlesSub", D.num(from), D.num(u.color.pts or 0), cdays)
+            sub = getText("IGUI_MQ_UI_UseTitlesSub", D.num(from), D.num(col.pts or 0), cdays)
         elseif from ~= nil then
             sub = getText("IGUI_MQ_UI_UseTitlesSubT", D.num(from))
         else
-            sub = getText("IGUI_MQ_UI_UseTitlesSubC", D.num(u.color.pts or 0), cdays)
+            sub = getText("IGUI_MQ_UI_UseTitlesSubC", D.num(col.pts or 0), cdays)
         end
         away[#away + 1] = { getText("IGUI_MQ_UI_UseTitles"), { { sub, "textMuted" } }, page.pool:button("useTitles",
             page.UI, page.theme, getText("IGUI_MQ_UI_GoTitles"), page, P.onTitlesTab, nil, nil) }
@@ -343,14 +346,17 @@ local function colors(b, page, x, y, w, s)
     local tc = type(s.titleColor) == "table" and s.titleColor or nil
     local cur = D.titleColorId(tc, nil)
     if cfg == nil and cur == nil then return y end
+    if not isClient() then
+        y = b:section(x, y, x + w, getText("IGUI_MQ_UI_ColorHead"), nil)
+        return b:para(x, y, getText("IGUI_MQ_UI_ColorMpOnly"), w, "warning", nil) + GAP
+    end
     local pts = cfg ~= nil and tonumber(cfg.pts) or nil
     local days = cfg ~= nil and D.days(tonumber(cfg.days) or 0) or nil
     local chips = nil
     if cfg ~= nil then chips = { { getText("IGUI_MQ_UI_ColorPrice", D.num(pts or 0), days), D.EXTRA.gold } } end
     y = b:section(x, y, x + w, getText("IGUI_MQ_UI_ColorHead"), chips)
     if cfg ~= nil then y = b:para(x, y, getText("IGUI_MQ_UI_ColorRule", days), w, "textMuted", nil) end
-    -- single player: nobody else sees the colour over the head or in chat (design 2026-12-12), so it warns there
-    y = b:para(x, y, getText("IGUI_MQ_UI_ColorMpOnly"), w, isClient() and "textMuted" or "warning", nil) + 6
+    y = b:para(x, y, getText("IGUI_MQ_UI_ColorMpOnly"), w, "textMuted", nil) + 6
     y = preview(b, page, x, y, w, s, cur, tc)
     local lh = D.fontH(nil)
     local bal, pending = C.balance(s), C.isPending(page.colorRid)

@@ -858,6 +858,10 @@ return function(T)
     PC.layout(pg)
     check(drew(pg, "IGUI_MQ_UI_RecordsError") and btn(pg, "recordsRetry") and not drew(pg, "IGUI_MQ_Contract_RecentNone"),
         "records failed: an error and Refresh under Recent contracts, not \"none yet\"")
+    C.recordsError = "NOT_FOUND"
+    PC.layout(pg)
+    check(drew(pg, "NOT_FOUND") and not drew(pg, "IGUI_MQ_UI_RecordsError") and btn(pg, "recordsRetry"),
+        "records failed with a code: that code's words, not \"no answer\"")
     C.records, C.recordsError = recSaved, nil
     local spentPage = kit.newPage()
     state({ spent = { { at = T.now, what = "contractBonus", n = 30, ref = "hunt" }, { at = T.now - 1, what = "contract", n = -100, ref = "hunt" } } })

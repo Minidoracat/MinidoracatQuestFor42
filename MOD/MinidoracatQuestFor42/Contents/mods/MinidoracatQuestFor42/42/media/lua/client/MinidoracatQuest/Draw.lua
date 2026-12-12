@@ -995,7 +995,9 @@ end
 -- and the y to draw them from (under the error line when a refresh failed: the rows shown are the older ones)
 function D.recordsWait(page, b, x, y, w)
     if C.recordsError ~= nil then
-        y = b:para(x, y, getText("IGUI_MQ_UI_RecordsError"), w, "errorText", nil)
+        -- no answer in time has its own words; a code the server sent back reads as that code
+        local err = C.recordsError == "NO_REPLY" and getText("IGUI_MQ_UI_RecordsError") or D.codeText(C.recordsError)
+        y = b:para(x, y, err, w, "errorText", nil)
         local btn = page.pool:button("recordsRetry", page.UI, page.theme, getText("IGUI_MQ_UI_Refresh"), page,
             function() MinidoracatQuest.Client.requestRecords(true) end)
         btn:setX(x)

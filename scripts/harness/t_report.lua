@@ -269,13 +269,14 @@ return function(T)
         }
         local Q = T.bootClient({})
         local A = Q.Admin
-        local sent = {}
+        local sent, failExport = {}, false
         Q.Client.send = function(_, args, cb)
             sent[#sent + 1] = args
             local res = args.op == "report.get" and T.deepcopy(reply)
                 or args.op == "report.export" and { path = "MinidoracatQuest/servertest/report-x.json" }
                 or args.op == "cfg.get" and { overrides = {}, history = {}, rev = 1 } or {}
             res.ok, res.op = true, args.op
+            if failExport then res.ok, res.code = false, "FILE_ERROR" end
             cb(res)
             return "req"
         end
@@ -296,6 +297,9 @@ return function(T)
         pool.exp.handler(P, pool.exp)
         T.check(P.pages.report.saved == "MinidoracatQuest/servertest/report-x.json" and pool.saved and pool.saved:isVisible(),
             "export shows the written path")
+        failExport = true
+        pool.exp.handler(P, pool.exp)
+        T.check(not P.pages.report.saved and not pool.saved:isVisible(), "a failed repeat export clears the old success path")
         A.hide()
         for k, v in pairs(saved) do _G[k] = v end
     end)

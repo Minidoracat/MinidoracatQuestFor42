@@ -39,7 +39,8 @@ end
 local function onExport(P)
     local pg = P.pages.report
     A.send(P, "report.export", {}, function(res)
-        if res.ok then pg.saved = tostring(res.path) else A.fail(P, res) end
+        pg.saved = res.ok and tostring(res.path) or nil
+        if not res.ok then A.fail(P, res) end
         A.layout(P)
     end)
 end
@@ -188,7 +189,7 @@ local function layoutReport(P, pg, F)
     end
     local D = MQ.Draw
     F:text("note", getText("IGUI_MQ_Admin_ReportNote", D and D.clock and D.clock(data.at or 0) or A.time(data.at)), "textMuted")
-    if pg.saved then F:text("saved", getText("IGUI_MQ_Admin_ReportSaved", "Zomboid/Lua/" .. pg.saved), "textMuted") end
+    if pg.saved then F:text("saved", getText("IGUI_MQ_Admin_ReportSaved", "Zomboid/" .. MQ.Util.storageRoot() .. pg.saved), "textMuted") end
     local rows, sum, s = data.rows or {}, data.sum or {}, data.snap or {}
     local today = rows[#rows] or {}
 

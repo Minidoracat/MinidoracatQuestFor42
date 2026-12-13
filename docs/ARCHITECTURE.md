@@ -27,7 +27,7 @@
 | C9 | 限時活動 | 管理員排程：名稱（純文字）、開始與結束（現實時間）、主題（11 個之一或 `all`）、倍率 1.5／2／3（1～5）。只乘「每日／每週任務」的積分，不影響成就與共同目標；同時最多 3 個 |
 | C10 | 城鎮 | 內建原版城鎮至少 12 個（範圍取自原版地圖資料），服主可在管理面板加自訂城鎮（名稱＋矩形） |
 | C11 | 難度 | 預設值寫在 `Catalog.lua`，不寫正式服數字。快速難度：輕鬆 ×0.6、普通 ×1、困難 ×1.6，只乘門檻與任務目標，不改積分。有上限的統計（`Catalog.scalable` 為假：單位 `level` 的技能等級／總等級／最高等級，與 `town.visited`）不乘，伺服器 `Achievements.scale` 與客戶端 `Client.scale` 同一規則 |
-| C14 | 事件記錄檔 | `Lua/MinidoracatQuest/<serverKey>/events-YYYYMMDD.json`，每行一個 JSON 物件（NDJSON 內容，沿用設計稿的 `.json` 副檔名，因為 `getFileWriter` 只允許 `.txt`／`.json`）。不壓縮；Lua 不能刪檔，保留天數交給服主（README 寫） |
+| C14 | 事件記錄檔 | §3.5 私有目錄的 `events-YYYYMMDD.json`，每行一個 JSON 物件（NDJSON）；不壓縮，由服主封存 |
 | C15 | 熱鍵 | 登記 `MinidoracatQuest_Toggle`，預設不綁（家族鍵表已沒有合格的單鍵）；Dock 入口帶 `bind` |
 | C16 | 賽季結算時刻 | 結算時刻＝某天的每日重置時刻。畫面寫成前一天 23:59（`endsAt - 60000` 再格式化），凍結時間寫重置時刻 |
 | C17 | 排隊重試 | 每小時重試一次，經濟系統換日後立刻重試一次；畫面文字寫「經濟系統今天的額度用完了，會自動補發」 |
@@ -294,12 +294,15 @@ donate = { enabled = false, target = 10000, min = 10, day = 6, time = "21:00", p
 
 ### 3.5 私有檔
 
-- 位置 `Lua/MinidoracatQuest/<serverKey>/`。`serverKey`：專用伺服器是 `getServerName()`；單人是 `sp_<getWorld():getWorld()>`（單人的 `getServerName()` 是空字串，`LuaManager.java:4099-4105`，而 `Zomboid/Lua` 整台電腦共用，家族 pitfalls「`Zomboid/Lua` 整台機器共用」）；`[%w_-]` 以外換成 `_`，取不到時用 `default`。
-- `identity.txt`：身分綁定表，照 Safehouse `Registry.lua` 的 append-only＋讀回確認。
+- 私有目錄：`<cachedir>/<root>/MinidoracatQuest/<serverKey>/`，42.22.2 的 `root` 是 `Lua`，42.23 RC4 是 `mod_storage/minidoracatquestfor42`。`serverKey`：專服用 `getServerName()`，單人用 `sp_<getWorld():getWorld()>`，`[%w_-]` 以外換成 `_`，取不到時用 `default`。
+- `identity.txt`、當日事件和 `config.json` 逐檔轉存。只剩舊檔時，先讀完並驗證，複製至新根、全文讀回相符，最後才寫並驗證 `<檔名>.migrated.txt`。收據含相對檔名、歷史行數及校驗值；可編輯的設定不固定內容，後兩欄為 0。雙根無收據、收據不符或有收據缺新檔時拒絕讀寫該檔，不刪檔、不回退。舊根留作凍結備份，切回前須停服核對變更。
+- `identity.txt`：啟動時載入；空、格式錯、同名身分衝突或超過 200,000 行拒絕整表。新綁定寫在伺服器私有檔，核對位置與內容後才發布；未確認的名字不得取用 Steam 身分。無法確認整表時停用 Steam 驗證，非 Steam 仍依登入名。
+- 每日記錄在該日第一次寫入時驗證歷史。追加以實際位元組位置核對完整行，只重送未確認的尾段；半行或不相符停寫，其他日期獨立。緩衝上限 2,000 筆，未寫出的事件不跨程序保留，不能用作發獎帳本。
+- `marks.json` 和兩個 `horde-seq-*.txt` 也是可變檔，首次使用時驗證、轉存並記收據。標記無法確認時只維護記憶體；序號任一槽讀取失敗時不分配新序號。輪替覆寫中斷留下的空槽仍由另一槽復原。
 - `events-YYYYMMDD.json`：§1 C14。行格式 `{"t":<ms>,"k":"<kind>","u":"<user>",…}`，kind：`quest_done`、`week_done`、`goal_paid`、`streak`、`achv`、`points`、`exchange`、`season`、`admin`、`over`、`revoke`、`hide`、`horde`（屍潮結束：`{ id, state, why, spawned, killed }`，沒有 `u`）。
-- `config.json`：管理員覆寫（和 `root.config.overrides` 同一棵樹，排序、縮排兩格）。開服與每 60 秒（`Config.POLL_MS`，掛在 `Server.onTick`，沒人在線也跑）讀一次；文字變了就解析、驗證，整份可用才套用：每個和目前不同的頂層組 `set`、檔案沒寫的組 `del`，記一筆操作者與摘要都是 `config.json` 的變更紀錄（可以復原），稽核與事件記錄寫 `admin`／`cfg.file`。解析失敗或驗證不過時整份不套用，`Config.file.status` 記下 `why`、`line`（JSON 停在第幾行）或 `path`（完整欄位路徑）。面板的套用與復原都會把覆寫寫回這個檔（`source = "panel"`）；檔案不見時重新寫出。前導的 BOM 會略過。
+- `config.json`：管理員覆寫（和 `root.config.overrides` 同一棵樹，排序、縮排兩格）。開服與每 60 秒（`Config.POLL_MS`，掛在 `Server.onTick`，沒人在線也跑）讀一次；文字變了就解析、驗證，整份可用才套用：每個和目前不同的頂層組 `set`、檔案沒寫的組 `del`，記一筆操作者與摘要都是 `config.json` 的變更紀錄（可以復原），稽核與事件記錄寫 `admin`／`cfg.file`。忽略前導 BOM，只接受物件。驗證不過整份不套用，`Config.file.status` 記下 `why`、`line` 或 `path`，`legacy=true` 表示須核對舊位置。面板套用與復原會同步寫回（`source = "panel"`）；無舊檔、無收據才自動重建缺檔。
 - `defaults.json`：每次開服重寫，`Catalog.DEFAULTS` 裡屬於 `Config.SCHEMA` 的組（不含 `season`，含 `hordes`），形狀和 `config.json` 相同。
-- `status.json`：`Config.file.status` 的檔案版：`ok`、`source`（`boot`／`file`／`panel`）、`at`、`time`（UTC）、`rev`，失敗時加 `why`、`line`、`path`。
+- `status.json`：`Config.file.status` 的檔案版：`ok`、`source`（`boot`／`file`／`panel`）、`at`、`time`（UTC）、`rev`，失敗時加 `why`、`line`、`path`。 `legacy=true` 指出應修復的舊設定，`conflict=true` 表示需要停服比對兩處，不能自動判定來源。狀態和預設值都寫入目前引擎的目錄。
 - `horde-seq-1.txt`、`horde-seq-2.txt`：各一行，屍潮 id，`Hordes.plan` 每次排定時覆寫其中一個（id 是偶數寫 1、奇數寫 2），寫完讀回（`getFileWriter` 吞掉寫入錯誤）。讀回對不上就不排這一場：id 不發出、`seq` 不動、console 記 `horde not planned, horde id file not written`；自動擲骰不算當天的場數，「開一場」回 `FILE_ERROR`。不然這個 id 在下一次世界存檔前崩潰時，可能再發一次（2026-11-02 審查）。崩潰時 Global ModData 回到上次存檔，`root.hordes.seq` 跟著倒退，事件記錄檔不會；排定時取 `seq` 與兩個檔的最大值 + 1，新的屍潮不會用到記錄檔裡已有的 id（E2E `quest-rs-1101a` 出現兩筆 `ref horde:1`）。輪流寫兩個檔，是因為覆寫會先把檔案清空：清空後還沒寫完就崩潰時，另一個檔還留著前一個 id，下次排定取它 + 1，正好是當機時正在寫、還沒發出去的那個 id（Lua 不能改檔名，做不到先寫暫存檔再換名）。
 - `marks.json`：一行 JSON 陣列，屍潮中死亡的屍體標記（§5.10，計畫 `quest-corpse-highlight-1102`），每個帳號最多一筆 `{ u, key, at, t, state, x, y, z, oid, dt }`：`key`＝`"死亡毫秒-序號"`（也寫在屍體 modData 的 `Contract.MARK_KEY`；不含帳號名，別的客戶端載入那一區後拿得到屍體 modData，匿名的人也一樣），`at`＝死亡時間，`t`＝這個狀態開始的時間；`state`＝`body`（玩家屍體）／`walker`（屍變的殭屍，x／y 是它起身的格子）／`zbody`（那隻殭屍的屍體）；`oid`＝屍體的 ObjectID、`dt`＝屍體死亡時間的字串（伺服器比對用，0.9.3 起；兩者在還沒找到、`walker` 或剛改 `zbody` 時都沒有）。不放 Global ModData：任何登入的客戶端都能向伺服器要一整張 Global ModData 表（`GlobalModDataRequestPacket.java:15` 只要求 `LoginOnServer`，`GlobalModData.java:171-191` 整張送出），標記只給死者本人。陣列而不是以帳號為鍵：JSON 會把全是數字的帳號名解成數字鍵（`Config.lua:184`）。第一次用到時讀檔，每次改變整份重寫；寫不出檔案時 console 記 `corpse marks: marks.json not written`，這次開服照常運作。重寫會先清空檔案，清空後崩潰就丟掉所有標記（24 小時的輔助資料，不另做雙檔）。
 
@@ -559,7 +562,7 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 
 | op | 欄位 | 回應 data |
 |---|---|---|
-| `cfg.get` | — | `overrides`、`rev`、`history`（id、時間、操作者、摘要）、`file`（`config.json` 的同步狀態，同 `status.json`）、`dir`（設定檔資料夾，`Zomboid/Lua/` 底下的相對路徑，變更紀錄頁顯示） |
+| `cfg.get` | — | `overrides`、`rev`、`history`（id、時間、操作者、摘要）、`file`（`config.json` 的同步狀態，同 `status.json`）、`dir`（相對於 §3.5 的 root，變更紀錄頁補上位置） |
 | `cfg.preview` | `changes: json`、`rev: int?` | `rows = { { path, before, after } }`、`ok`；`rev` 不是目前的 `config.rev` 時 `CONFIG_CHANGED`（附目前的 `rev`） |
 | `cfg.apply` | `changes: json`、`summary: text`、`rev: int?` | `historyId`、`rev`；`rev` 不是目前的 `config.rev` 時 `CONFIG_CHANGED`（附目前的 `rev`），什麼都不寫 |
 | `cfg.undo` | `historyId: int`、`rev: int?` | `historyId`、`rev`；`rev` 不是目前的 `config.rev` 時 `CONFIG_CHANGED`（附目前的 `rev`），什麼都不寫 |
@@ -578,7 +581,7 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 | `board.hide` | `user: str`、`on: bool`、`reason: text?` | — |
 | `balance.report` | — | `rows = { { tid, given, done, swaps, rate, medianMin, suggest } }`（`rate` 不算換掉的，分母 0 時 nil）、`minGiven` |
 | `report.get` | `days: int`（7 或 30） | §6.5 |
-| `report.export` | — | `path`（`Zomboid/Lua/` 底下的相對路徑）；寫不出來回 `FILE_ERROR` |
+| `report.export` | — | `path`（相對於 §3.5 的 root）；全文讀回不符或寫入失敗回 `FILE_ERROR` |
 | `towns.here` | — | 管理員目前座標與所在城鎮（加自訂城鎮用） |
 | `horde.status` | — | `cur`（完整的 `cur`，含 `planned`、`preset`、`waves`、`weights`、`hp`、`mix`、`queue`、`kills`、`got`）、`roll = { n（今天，當地日）, max, nextAt, enabled }`、`log`（最近 10 筆，新的在前）、`kinds = { { id, nameKey, builtin } }`、`cull`（`Hordes.cull()`，讀不到為 nil） |
 | `horde.now` | `lead: int?`（分，0～120，`Contract.LIMIT.MAX_LEAD`）、`wait: int?`（分，1～240）、`preset: str?`（方案 id） | `id`；已有一場 `HORDE_BUSY`、沒有地點 `NO_SPOTS`、`lead`／`wait` 超出範圍或 `preset` 不在套用中的設定 `BAD_ARGS`。開始時間＝現在＋`lead` 分：0 時立刻通知 `open`，大於 0 時立刻預告 `soon`；每一波等人 `wait` 分；用 `preset` 的方案。省略時 `lead` 0、`wait` 60、`preset` `"default"`。不算進 `perDay`；歷史 `horde.now <id> <name>`（不能復原） |
@@ -667,7 +670,7 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
   achv = { { id, hidden, c = { n1, n2, … } } } }        -- 每個有效成就；c[k]＝窗內到第 k 級以上的人數；最高級人數多的在前
 ```
 
-- `report.export` 寫 `Zomboid/Lua/MinidoracatQuest/<serverKey>/report-YYYY-MM-DD.json`（和 `config.json` 同一個資料夾，一天一個檔，同一天再匯出就覆寫），只有總數，沒有玩家名稱或帳號：
+- `report.export` 在 §3.5 的私有目錄寫 `report-YYYY-MM-DD.json`（一天一個檔，同一天再匯出就覆寫），只有總數，沒有玩家名稱或帳號：
 
 ```lua
 { at, day, days = 30,

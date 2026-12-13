@@ -694,7 +694,10 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3827762894
 [*] [b]不算場數[/b]：贊助場與捐獻場都不算進自動屍潮的每天場數。
 [/list]
 === ⚙️ 設定檔 config.json
-管理面板的設定（限時活動與賽季長度除外）也存成伺服器上的檔案，不進遊戲也能改。位置：伺服器使用者目錄下的 Lua/MinidoracatQuest/<伺服器名>/（專用伺服器預設 ~/Zomboid，Windows 為 %USERPROFILE%\Zomboid）；單人遊戲是自己電腦的 Zomboid/Lua/MinidoracatQuest/sp_<存檔名>/，每個存檔各一份。開服時 console 會印出這個資料夾（settings files: …）。
+管理面板的設定（限時活動與賽季長度除外）也存成檔案，不進遊戲也能改。看面板「變更紀錄」或 console 的 settings files:。以下位置相對於伺服器的使用者目錄（預設 ~/Zomboid，Windows 為 %USERPROFILE%\Zomboid，指定 -cachedir 時用該目錄）。
+42.22.2：Lua/MinidoracatQuest/<伺服器名>/
+42.23 RC4：mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器名>/
+單人把最後一層換成 sp_<存檔名>，例如 sp_Riverside/config.json。
 [table]
 [tr][th]檔案[/th][th]用途[/th][/tr]
 [tr][td]config.json[/td][td]和預設不同的設定，服主可以編輯[/td][/tr]
@@ -705,7 +708,7 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3827762894
 [*] [b]約一分鐘內生效[/b]：伺服器每 60 秒讀一次，內容變了就檢查並套用，記一筆「從 config.json 套用」的變更紀錄，可以在面板復原。伺服器停著時改的，下次開服套用。
 [*] [b]只寫要改的值[/b]：沒寫的值都用預設；整組拿掉（例如刪掉 "exchange"）就是那一組回到預設。門檻、輪替這類清單一次寫整串；成就的 titles 也是整份，沒寫的那一級沒有稱號。
 [*] [b]有錯整份不套用[/b]：JSON 格式錯，或有值超出範圍、名稱打錯時，目前的設定不變；status.json、伺服器 console 與面板「變更紀錄」頁寫出 JSON 停在第幾行，或出錯的欄位（例如 daily.pool.d_kill.target）。
-[*] [b]面板改了會改寫檔案[/b]：在面板套用或復原後，伺服器把目前的設定寫回 config.json，還沒被讀到的手動修改會被蓋掉。檔案被刪掉時也會重新寫出。
+[*] [b]面板套用或復原[/b]會蓋掉還沒讀到的手動修改。重設請寫 {}，不要刪檔。舊設定有錯時在原位置修好，約一分鐘後再看同步狀態。
 [*] [b]面板開著時檔案被套用[/b]：開著的管理面板會跟著換成新的設定。還沒套用的修改如果改到同一項設定，按「套用」時會被擋下並清掉（底部列會說清掉幾項），請在重新載入的設定上重做；改的是別的設定就照常套用。之後在「變更紀錄」按「復原」也會被擋下並重新載入。另一位管理員在面板改了設定時也一樣。
 [*] [b]面板沒有的設定[/b]：排行榜（boards）、共同目標輪替（goal.rotation）、新手稱號與天數（newbie.title、newbie.days）只能改這個檔。
 [*] [b]屍潮（hordes）[/b]：屍潮分頁的所有設定：enabled、windows（最多 8 個 {days, from, to, chance, preset, leadMin, waitMin}：days 是像 "12345" 的字串，1 是星期一；from、to 是 "HH:MM"；chance 是每小時的機率；preset 是這個時段用的方案 id；整串一起寫）、maxPerDay、resumeMin（重啟前排定或打到一半的屍潮，開機後幾分鐘不開波，0～60）、corpses（{max, afterMin}：屍體最多留幾具 0～5000，0 是不清；結束後幾分鐘清掉其餘的 0～240）、presets（方案 id 對方案，最多 8 個，default 一定在；方案 id 英文字母開頭，只能有英數、_、-；每個方案有 name、waves（最多 10 個 {base, perPlayer}，perPlayer 是每多 1 人加 base 的幾 %；整串一起寫）、kinds（種類 id 對權重，內建 vanilla、runner）、points（種類 id 對每隻積分；沒寫的種類照 vanilla）、hp（種類 id 對耐打倍率 0.1～10）、limitMin、restSec、maxAlive、cap）、spots（最多 32 個 {name, x, y, z}，整串一起寫）。時段的 preset 找不到方案、方案名稱空白（default 可以留空）或重名時整份不套用。default 以外的方案少寫的鍵（name、hp 除外）在讀檔時照預設補上並寫回檔案；hp 沒寫就是 1 倍。各欄範圍與範例見 GitHub README。
@@ -765,15 +768,15 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3827762894
 [tr][th]內容[/th][th]位置[/th][/tr]
 [tr][td]設定覆寫、賽季、全服任務與共同目標、限時活動、屍潮（目前那一場與最近 20 場結果，每場含每人擊殺、參加人數、MVP 與死亡名單）、贊助募集、全服捐獻、小隊合約、稽核（最近 500 筆）[/td][td]世界存檔的 Global ModData 共用表 MinidoracatQuest[/td][/tr]
 [tr][td]每個帳號的統計、任務、積分、成就、稱號、偏好、追蹤項目、兌換排隊與最近的積分紀錄[/td][td]Global ModData 帳號表 MinidoracatQuest_A00～A15（16 張）[/td][/tr]
-[tr][td]帳號與 Steam 帳號的綁定[/td][td]Zomboid/Lua/MinidoracatQuest/<伺服器名>/identity.txt[/td][/tr]
+[tr][td]帳號與 Steam 帳號的綁定[/td][td]「設定檔」所列伺服器資料夾的 identity.txt，勿公開[/td][/tr]
 [tr][td]每日事件記錄（一行一筆）[/td][td]同資料夾 events-YYYYMMDD.json，每天一個[/td][/tr]
 [tr][td]管理面板的設定檔、所有預設值、最近一次讀檔結果[/td][td]同資料夾 config.json、defaults.json、status.json[/td][/tr]
 [tr][td]稽核記錄[/td][td]Zomboid/Logs 裡的 *_MinidoracatQuest.txt[/td][/tr]
 [/table]
 [list]
 [*] [b]Global ModData 17 張表[/b]：跟著世界存檔備份與回滾，不放 Steam 帳號與私人資料。
-[*] [b]事件記錄檔[/b]：每天新增一個、不壓縮，本 MOD 只寫不讀。Lua 不能刪檔，舊檔請自行封存或刪除。
-[*] [b]備份[/b]：世界存檔和 Lua/MinidoracatQuest/<伺服器名>/ 要一起備份。少了 identity.txt 時，Steam 伺服器上已綁定的名字要等本人重新上線才會再綁定。只還原世界存檔時，設定仍以這個資料夾的 config.json 為準。
+[*] [b]升版[/b]：開服時核對轉存舊綁定和有效設定，當日首次寫入時轉存當日事件。舊檔保留；過往日期到舊目錄查，每日一檔、自行封存，同一天不要重複加總。
+[*] [b]備份與降版[/b]：停服，世界存檔與兩版資料夾（含 .migrated.txt 結尾的轉存紀錄）一起備份。兩邊同名卻未確認轉存、檔案損壞或遺失，可能暫停 Steam 身分驗證或寫入。不要刪新檔試錯。降版前先核對並保留新增紀錄，再把最新資料還原到舊位置，搭配對應的世界存檔。降版期間有新增資料，再升版前須停服對帳，從乾淨快取重新轉存，不沿用舊收據。
 [/list]
 === ⚙️ 給 MOD 作者
 其他 MOD 可以在伺服器端用 MinidoracatQuest.v1 加統計、成就、每日任務、「職業」類排行榜與屍潮種類。完整範例與欄位限制見 GitHub README 的「給其他 MOD 的 API」：

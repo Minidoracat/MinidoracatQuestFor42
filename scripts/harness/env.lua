@@ -170,7 +170,7 @@ function T.deepcopy(v)
     return out
 end
 
--- ===== files under <cachedir>/Lua/ =====
+-- ===== files (42.22 by default; t_files overlays a second root) =====
 T.files = {}
 T.failWrites = false
 T.silentWrites = false   -- opens and closes fine but writes nothing (PrintWriter swallows IOException)
@@ -209,6 +209,31 @@ function getFileReader(path, createIfNull)
     }
 end
 function cacheFileExists(path) return T.files[path] ~= nil end
+
+function getFileInput(path)
+    local f = T.files[path]
+    if not f or T.unreadable[path] then return nil end
+    local eol = f.eol or "\n"
+    local data = table.concat(f.lines, eol) .. (#f.lines > 0 and not f.torn and eol or "")
+    local pos = 1
+    return {
+        available = function() return #data - pos + 1 end,
+        skipBytes = function(_, n)
+            local skipped = math.min(n, #data - pos + 1)
+            pos = pos + skipped
+            return skipped
+        end,
+        read = function() pos = pos + 1; return data:byte(pos - 1) or -1 end,
+        readLine = function()
+            if pos > #data then return nil end
+            local nl = data:find("\n", pos, true) or #data + 1
+            local line = data:sub(pos, nl - 1):gsub("\r$", "")
+            pos = math.min(nl + 1, #data + 1)
+            return line
+        end,
+        close = function() end,
+    }
+end
 
 function getServerName() return T.mode == "server" and "servertest" or "" end   -- LuaManager.java:4099-4105
 T.world = "Riverside test"

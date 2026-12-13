@@ -6,8 +6,8 @@
 -- On the server getUsername() is what the client sent; respawn and split-screen can claim a name
 -- (ConnectCoopPacket.java:72-97), so every authorisation, ledger write and push goes through principal:
 --   getPlayerNum() ~= 0 -> nil; non-Steam -> name; Steam: bound name with another SteamID -> nil, else name.
--- Bindings: Lua/MinidoracatQuest/<serverKey>/identity.txt, lines "1\tbind\t<name>\t<sid>\t<src>\t<ms>",
--- last line wins; the file is written before memory changes. Unreadable file -> principal fails closed.
+-- Bindings: private identity.txt, lines "1\tbind\t<name>\t<sid>\t<src>\t<ms>".
+-- Never authorize against a partial table or publish a binding before its exact row is confirmed.
 
 if isClient() then return end
 
@@ -69,26 +69,25 @@ local function sidFromText(text)
 end
 
 local function applyLine(line)
-    local f = {}
-    for part in string.gmatch(line, "[^\t]+") do f[#f + 1] = part end
-    if f[1] ~= "1" or f[2] ~= "bind" or #f ~= 6 or not C.validUsername(f[3]) then return false end
-    local sid, at = sidFromText(f[4]), tonumber(f[6])
-    if sid == nil or at == nil then return false end
-    I.bindings[f[3]] = { sid = sid, src = f[5], at = at }
+    local name, text, src, time = string.match(line, "^1\tbind\t([^\t]+)\t(%d+)\t([^\t]+)\t(%d+)$")
+    -- Today's login policy (e.g. a new word filter) must not invalidate historical bindings.
+    if not name or #name > C.LIMIT.USERNAME or string.find(name, "%c") then return false end
+    local sid, at = sidFromText(text), tonumber(time)
+    if not sid or not C.isFinite(at) then return false end
+    local prev = I.bindings[name]
+    if prev and prev.sid ~= sid then return false end
+    I.bindings[name] = { sid = sid, src = src, at = at }
     return true
 end
 
 -- once at start; an existing file that cannot be read fails closed
 function I.load()
-    I.bindings, I.privateUnreadable, I.privateBad = {}, false, 0
-    local lines = Q.Store.readLines(I.path(), 200000)
-    if lines == false then
-        I.privateUnreadable = true
-        U.log("identity file unreadable: " .. I.path())
-        return
-    end
-    for _, line in ipairs(lines or {}) do
-        if not applyLine(line) then I.privateBad = I.privateBad + 1 end
+    I.bindings, I.unconfirmed = {}, {}
+    I.journal = Q.Store.journal(I.path(), 200000, applyLine)
+    I.privateUnreadable = I.journal == nil
+    if I.privateUnreadable then
+        I.bindings = {}
+        U.log("identity file unreadable or migration incomplete; Steam access blocked: " .. I.path())
     end
 end
 
@@ -98,9 +97,19 @@ end
 
 -- write first, then memory
 function I.setBinding(name, sid, src, now)
-    if not C.validUsername(name) or not validSid(sid) then return false end
+    if not I.journal or I.privateUnreadable or not C.validUsername(name) or not validSid(sid) then return false end
+    if I.bindings[name] then return I.bindings[name].sid == sid end
     local line = table.concat({ "1", "bind", name, I.sidText(sid), U.logSafe(src), string.format("%.0f", now) }, "\t")
-    if not Q.Store.writeLines(I.path(), { line }, true) then return false end
+    local n = Q.Store.append(I.journal, { line })
+    if n ~= 1 then
+        I.unconfirmed[name] = true
+        if n == nil then
+            I.privateUnreadable = true
+            U.log("identity append uncertain; check private files before restarting")
+        end
+        return false
+    end
+    I.unconfirmed[name] = nil
     I.bindings[name] = { sid = sid, src = src, at = now }
     return true
 end
@@ -112,7 +121,7 @@ function I.principal(player)
     local name = player:getUsername()
     if type(name) ~= "string" or name == "" then return nil end
     if not I.steamMode() then return name end
-    if I.privateUnreadable then return nil end
+    if I.privateUnreadable or not I.journal or I.unconfirmed[name] then return nil end
     local b = I.bindings[name]
     if b == nil then return name end
     if b.sid ~= I.sidOf(player) then return nil end

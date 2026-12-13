@@ -395,9 +395,14 @@ function T.installActions()
     W("ISRepairEngine", ISRepairEngine, "complete", function(self, _, cond)
         if cond ~= nil and self.part:getCondition() > cond then add(self.character, "mech.repair") end
     end, function(self) return self.part:getCondition() end)
-    W("ISFixVehiclePartAction", ISFixVehiclePartAction, "complete", function(self, _, cond)
-        if cond ~= nil and self.item:getCondition() > cond then add(self.character, "mech.repair") end
-    end, function(self) return self.item:getCondition() end)
+    -- A protection kit can restore condition inside complete even when the repair is refused or fails.
+    W("ISFixVehiclePartAction", ISFixVehiclePartAction, "complete", function(self, result, pre)
+        if result == true and pre and self.item == pre.item and self.item:getCondition() > pre.cond
+            and self.item:getHaveBeenRepaired() > pre.repairs then add(self.character, "mech.repair") end
+    end, function(self)
+        local it = self.item
+        if it then return { item = it, cond = it:getCondition(), repairs = it:getHaveBeenRepaired() } end
+    end)
     W("ISInstallVehiclePart", ISInstallVehiclePart, "complete", function(self)
         if self.item ~= nil and self.part:getInventoryItem() == self.item then add(self.character, "mech.install") end
     end)

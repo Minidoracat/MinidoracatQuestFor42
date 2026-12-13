@@ -266,8 +266,7 @@ function R.export(now)
         achv = achv, points = { unspent = s.unspent, holders = s.holders, top10share = s.top10 }, quests = quests }
     local path = Q.Store.path("report-" .. day .. ".json")
     local text = U.encode(out, true)
-    local back = Q.Store.writeLines(path, { text }, false) and Q.Store.readLines(path, 1)
-    if type(back) ~= "table" or back[1] == nil then return nil, CODE.FILE_ERROR end
+    if not text or not Q.Store.writeLines(path, { text }, false) then return nil, CODE.FILE_ERROR end
     return { path = path }
 end
 

@@ -694,7 +694,10 @@ Both sections sit on the "Admin > Hordes" tab; for the rules players see, read "
 [*] [b]Not counted per day[/b]: sponsored and donation hordes do not count toward the automatic hordes per day.
 [/list]
 === ⚙️ Settings file config.json
-The admin panel settings (except timed events and the season length) are also kept in a file on the server, so you can change them without joining the game. Location: Lua/MinidoracatQuest/<server name>/ in the server's user folder (a dedicated server uses ~/Zomboid by default, %USERPROFILE%\Zomboid on Windows); in single player it is Zomboid/Lua/MinidoracatQuest/sp_<save name>/ on your own computer, one per save. The console prints this folder at start (settings files: …).
+You can edit admin settings (except timed events and season length) without joining. Check History or the console's settings files: line. Paths start in the server's user folder (~/Zomboid, %USERPROFILE%\Zomboid on Windows, or the folder set with -cachedir).
+42.22.2: Lua/MinidoracatQuest/<server name>/
+42.23 RC4: mod_storage/minidoracatquestfor42/MinidoracatQuest/<server name>/
+In single player replace the last folder with sp_<save name>, for example sp_Riverside/config.json.
 [table]
 [tr][th]File[/th][th]Use[/th][/tr]
 [tr][td]config.json[/td][td]The settings that differ from the defaults; edit this one[/td][/tr]
@@ -705,7 +708,7 @@ The admin panel settings (except timed events and the season length) are also ke
 [*] [b]Applies within about a minute[/b]: the server reads the file every 60 seconds; when the text changed it checks and applies it and records a change "Applied from config.json", which you can undo in the panel. Edits made while the server is down apply at the next start.
 [*] [b]Write only what you change[/b]: anything not written uses the default; removing a whole group (for example "exchange") puts that group back to the defaults. Lists such as tiers or the goal rotation are always written whole; so are achievement titles: a tier left out has no title.
 [*] [b]An error stops the whole file[/b]: with broken JSON, a value out of range or a misspelt name, the current settings stay; status.json, the server console and the panel's History tab show the line where the JSON stopped or the field with the error (for example daily.pool.d_kill.target).
-[*] [b]Panel changes rewrite the file[/b]: after an apply or undo in the panel the server writes the settings in effect back to config.json, so manual edits it has not read yet are overwritten. A deleted file is written again.
+[*] [b]Apply and undo[/b] overwrite manual edits not yet read. To reset, write {} instead of deleting the file. Fix invalid legacy settings in their original location and check the status again after a minute.
 [*] [b]When the file applies while the panel is open[/b]: an open admin panel switches to the new settings. Changes not applied yet that touch a setting the file changed are refused at Apply and dropped (the bar says how many), so make them again on the reloaded settings; changes to other settings apply as usual. An Undo on the History tab after that is refused and reloads the same way. The same happens when another admin changes settings in the panel.
 [*] [b]Not in the panel[/b]: leaderboards (boards), community goal rotation (goal.rotation), newcomer title and days (newbie.title, newbie.days) change only in this file.
 [*] [b]Hordes (hordes)[/b]: every setting of the Hordes tab: enabled, windows (up to 8 {days, from, to, chance, preset, leadMin, waitMin}: days such as "12345", 1 = Monday; from and to "HH:MM"; chance per hour; preset = the id of the window's preset; always written whole), maxPerDay, resumeMin (minutes after a server start before a horde from before the restart starts a wave, 0 to 60), corpses ({max, afterMin}: horde corpses kept at most, 0 to 5000, 0 = none removed; minutes after the end before the rest go, 0 to 240), presets (preset id to preset, up to 8, default is always there; an id starts with a letter and has only letters, digits, _ and -; each has name, waves (up to 10 {base, perPlayer}, perPlayer = % of base per extra player; always written whole), kinds (kind id to weight; built in: vanilla, runner), points (kind id to points per kill; a kind left out pays like vanilla), hp (kind id to toughness, 0.1 to 10), limitMin, restSec, maxAlive, cap), spots (up to 32 {name, x, y, z}, always written whole). A window whose preset does not exist, or a preset name that is blank (default may be) or shared, stops the whole file. Keys left out of a preset other than default (except name and hp) are filled from the defaults on read and written back; no hp means 1× for all. Ranges and an example are in the GitHub README.
@@ -765,15 +768,15 @@ Example: the daily quest "Kill N zombies" (d_kill) gets a target of 30 to 60 and
 [tr][th]Contents[/th][th]Location[/th][/tr]
 [tr][td]Setting overrides, seasons, server-wide quest and server goal, timed events, hordes (the current one and the last 20 results, each with everyone's kills, players joined, MVPs and deaths), horde funds, the server-wide donation, squad contracts, audit (last 500)[/td][td]Global ModData shared table MinidoracatQuest in the world save[/td][/tr]
 [tr][td]Each account's stats, quests, points, achievements, titles, preferences, tracked items, exchange queue and recent points history[/td][td]Global ModData account tables MinidoracatQuest_A00-A15 (16 tables)[/td][/tr]
-[tr][td]Account to Steam account bindings[/td][td]Zomboid/Lua/MinidoracatQuest/<server name>/identity.txt[/td][/tr]
+[tr][td]Account to Steam account bindings[/td][td]Private identity.txt in the server folder listed under Settings file[/td][/tr]
 [tr][td]Daily event log (one line per event)[/td][td]Same folder, events-YYYYMMDD.json, one per day[/td][/tr]
 [tr][td]The admin panel settings file, every default value, the result of the last read[/td][td]Same folder, config.json, defaults.json, status.json[/td][/tr]
 [tr][td]Audit log[/td][td]*_MinidoracatQuest.txt in Zomboid/Logs[/td][/tr]
 [/table]
 [list]
 [*] [b]17 Global ModData tables[/b]: backed up and rolled back with the world save; they hold no Steam accounts or private data.
-[*] [b]Event logs[/b]: a new uncompressed file every day; this mod only writes them, never reads them. Lua cannot delete files, so archive or delete old ones yourself.
-[*] [b]Backups[/b]: back up the world save together with Lua/MinidoracatQuest/<server name>/. Without identity.txt, names on a Steam server are bound again only when each player comes back online. When you restore only the world save, the settings still follow config.json in that folder.
+[*] [b]Upgrade[/b]: the mod verifies and copies bindings and valid settings at startup, and today's events on the first write that day. Old files stay in place. Archive earlier daily logs yourself. Never add both copies of the same day together.
+[*] [b]Backups and rollback[/b]: stop the server and back up the world and both folders, including the .migrated.txt receipts. Conflicting copies without a receipt, missing files or damaged data can block Steam identity checks or writes. Do not delete the new file to force a fallback. Before downgrading, reconcile new entries and restore the latest data to the old location with the matching world. If you run the older version again, reconcile changes before upgrading again. Migrate from a clean cache copy; a previous receipt prevents automatic merging.
 [/list]
 === ⚙️ For mod authors
 Other mods can add stats, achievements, daily quests, Professions leaderboards and horde kinds on the server through MinidoracatQuest.v1. For a full example and field limits, see "給其他 MOD 的 API" (API for other mods) in the GitHub README:

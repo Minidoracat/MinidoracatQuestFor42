@@ -66,6 +66,8 @@
   "IGUI_MQ_Admin_HistSeasonLength": "赛季长度改成 %1 天",
   "IGUI_MQ_Admin_HistUndo": "还原第 %1 笔变更",
   "IGUI_MQ_Admin_FileHead": "配置文件 config.json",
+  "IGUI_MQ_Admin_FileLegacy": "请修复旧文件 %1config.json。defaults.json 和 status.json 位于 %2。",
+  "IGUI_MQ_Admin_FileConflict": "无法确认设置是否已迁移。请停服，备份并核对 %1 和 %2 中的 config.json 和迁移记录，不要删除文件。",
   "IGUI_MQ_Admin_FileNote": "服务器上的 %1config.json 保存着面板中与默认值不同的设置（限时活动和赛季长度不在其中）。直接编辑并保存，约一分钟内生效，并记一笔变更记录；在面板中应用或还原时，服务器会改写这个文件。文件有错时不会应用，当前设置保持不变。同一文件夹的 defaults.json 列出所有默认值，status.json 是最近一次读取的结果。",
   "IGUI_MQ_Admin_FileOk": "最近一次同步：%1，config.json 与当前设置一致。",
   "IGUI_MQ_Admin_FileBad": "%1 读取的 config.json 有错误，未应用，当前设置不变。%2",

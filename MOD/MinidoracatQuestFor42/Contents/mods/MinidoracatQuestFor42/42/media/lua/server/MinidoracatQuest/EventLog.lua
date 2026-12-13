@@ -1,4 +1,4 @@
--- MinidoracatQuest/EventLog.lua: daily event file Lua/MinidoracatQuest/<serverKey>/events-YYYYMMDD.json
+-- MinidoracatQuest/EventLog.lua: private daily event file MinidoracatQuest/<serverKey>/events-YYYYMMDD.json
 -- (docs/ARCHITECTURE.md C14, section 3.5): one JSON object per line {"t":ms,"k":kind,"u":user,...}.
 -- Lines are buffered and appended every FLUSH_MS from the server tick, never written inside game event handlers.
 -- A failed append keeps the buffer (bounded by MAX_BUFFER, oldest dropped and counted).
@@ -39,10 +39,17 @@ function L.write(kind, user, fields)
     parts[#parts + 1] = "}"
     local buf = L.buffer
     if #buf >= L.MAX_BUFFER then
-        table.remove(buf, 1)
+        local removed = table.remove(buf, 1)
+        local journal = removed.pending
+        if journal then journal.evicted = (journal.evicted or 0) + 1 end
         L.dropped = L.dropped + 1
     end
     buf[#buf + 1] = { day = string.gsub(Q.Clock.dayKey(t), "%-", ""), line = table.concat(parts) }
+end
+
+local function validEvent(line)
+    local event = U.decode(line, #line)
+    return type(event) == "table" and Q.Contract.isFinite(event.t) and type(event.k) == "string" and event.k ~= ""
 end
 
 function L.flush()
@@ -54,13 +61,28 @@ function L.flush()
         local lines = byDay[e.day]
         lines[#lines + 1] = e.line
     end
-    local keep = {}
+    local keep, journals = {}, {}
     for _, day in ipairs(order) do
-        if not Q.Store.writeLines(Q.Store.path("events-" .. day .. ".json"), byDay[day], true) then
-            for _, line in ipairs(byDay[day]) do keep[#keep + 1] = { day = day, line = line } end
+        local path = Q.Store.path("events-" .. day .. ".json")
+        local state = L.journals and L.journals[path]
+        if not state or (state.retryAt and getTimestampMs() >= state.retryAt) then
+            local damaged
+            state, damaged = Q.Store.journal(path, 1000000, validEvent)
+            if not state then
+                U.log("event file unreadable or migration incomplete: " .. path)
+                -- Don't repeatedly parse a whole day's history while it needs operator repair.
+                state = { retryAt = getTimestampMs() + (damaged and 600000 or 60000) }
+            end
+        end
+        journals[path] = state
+        local rows = byDay[day]
+        local done = not state.retryAt and Q.Store.append(state, rows) or 0
+        local waiting = state.pending and (#state.pending - (state.evicted or 0)) or 0
+        for i = done + 1, #rows do
+            keep[#keep + 1] = { day = day, line = rows[i], pending = i <= waiting and state or nil }
         end
     end
-    L.buffer = keep
+    L.buffer, L.journals = keep, journals
     if #keep > 0 then
         Q.Audit.throttled("EVENTLOG_WRITE", 600000, "FILE_ERROR", { detail = "events buffered=" .. #keep }, getTimestampMs())
     end

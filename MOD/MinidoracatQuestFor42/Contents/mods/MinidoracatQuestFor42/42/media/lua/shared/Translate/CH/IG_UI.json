@@ -66,6 +66,8 @@
   "IGUI_MQ_Admin_HistSeasonLength": "賽季長度改成 %1 天",
   "IGUI_MQ_Admin_HistUndo": "復原第 %1 筆變更",
   "IGUI_MQ_Admin_FileHead": "設定檔 config.json",
+  "IGUI_MQ_Admin_FileLegacy": "請修正舊檔 %1config.json。defaults.json 和 status.json 在 %2。",
+  "IGUI_MQ_Admin_FileConflict": "無法確認設定是否轉存完成。請停服，備份並核對 %1 和 %2 的 config.json 與轉存紀錄，不要刪檔。",
   "IGUI_MQ_Admin_FileNote": "伺服器上的 %1config.json 存著面板裡和預設不同的設定（限時活動與賽季長度不在裡面）。直接編輯並存檔，約一分鐘內生效，並記一筆變更紀錄；在面板套用或復原時，伺服器會改寫這個檔。檔案有錯時不會套用，目前的設定不變。同資料夾的 defaults.json 列出所有預設值，status.json 是最近一次讀檔的結果。",
   "IGUI_MQ_Admin_FileOk": "最近一次同步：%1，config.json 與目前設定一致。",
   "IGUI_MQ_Admin_FileBad": "%1 讀到的 config.json 有錯，沒有套用，目前的設定不變。%2",

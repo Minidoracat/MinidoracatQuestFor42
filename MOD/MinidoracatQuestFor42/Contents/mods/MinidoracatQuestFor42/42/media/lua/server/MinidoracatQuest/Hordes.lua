@@ -368,8 +368,15 @@ end
 local function seqFile()
     local best = 0
     for _, f in ipairs(H.SEQ_FILES) do
-        local lines = MQ.Store.readLines(MQ.Store.path(f), 1)
-        if type(lines) == "table" then best = math.max(best, math.floor(tonumber(lines[1]) or 0)) end
+        local path = MQ.Store.path(f)
+        local lines, legacy = MQ.Store.readPrivate(path, 1, false)
+        if lines == false then return nil end
+        if lines and lines[1] then
+            local id = tonumber(lines[1])
+            if not C.isInt(id) or id < 1 then return nil end
+            best = math.max(best, id)
+        end
+        if legacy and not MQ.Store.adopt(path, lines, false) then return nil end
     end
     return best
 end
@@ -381,12 +388,16 @@ end
 -- without it could come again after a crash before the next world save (review 2026-11-02).
 function H.plan(cfg, startMs, actor, win)
     local h, p = hordes(), win.terms or H.presetOf(cfg, win.preset)
+    local last = seqFile()
+    -- Kahlua's modulo uses a signed 32-bit quotient. Don't let the slot index wrap.
+    if not last or math.max(h.seq or 0, last) >= 4294967295 then
+        U.log("horde not planned, cannot verify horde id files")
+        return nil, CODE.FILE_ERROR
+    end
     local spot = cfg.spots[ZombRand(#cfg.spots) + 1]
-    local id = math.max(h.seq or 0, seqFile()) + 1
-    -- getFileWriter swallows write errors (Store.writeLines): read it back
+    local id = math.max(h.seq or 0, last) + 1
     local f = MQ.Store.path(H.SEQ_FILES[id % 2 + 1])
-    local back = MQ.Store.writeLines(f, { tostring(id) }, false) and MQ.Store.readLines(f, 1)
-    if type(back) ~= "table" or back[1] ~= tostring(id) then
+    if not MQ.Store.writeLines(f, { tostring(id) }, false) then
         U.log("horde not planned, horde id file not written: " .. f)
         return nil, CODE.FILE_ERROR
     end
@@ -1259,17 +1270,23 @@ H.MARKS_FILE = "marks.json"
 local function marks()
     if H.marksT == nil then
         H.marksT = {}
-        local lines = MQ.Store.readLines(MQ.Store.path(H.MARKS_FILE), 1)
-        local list = type(lines) == "table" and lines[1] ~= nil and U.decode(lines[1], 1000000) or nil
-        if lines == false or (type(lines) == "table" and lines[1] ~= nil and type(list) ~= "table") then
-            U.log("corpse marks: " .. H.MARKS_FILE .. " unreadable, starting empty")
-        end
-        for _, m in ipairs(type(list) == "table" and list or {}) do
-            if type(m) == "table" and type(m.u) == "string" and type(m.key) == "string" and C.isFinite(m.at)
-                and C.isFinite(m.x) and C.isFinite(m.y) and C.isFinite(m.z) then
-                m.t = C.isFinite(m.t) and m.t or m.at
-                H.marksT[m.u] = m
+        local path = MQ.Store.path(H.MARKS_FILE)
+        local lines, legacy = MQ.Store.readPrivate(path, 1, false)
+        local text = lines and lines[1]
+        local list = text and string.find(text, "^%s*%[") and U.decode(text, 1000000)
+        H.marksUnreadable = lines ~= nil and type(list) ~= "table"
+        for _, m in ipairs(list or {}) do
+            if type(m) ~= "table" or type(m.u) ~= "string" or type(m.key) ~= "string" or not C.isFinite(m.at)
+                or not C.isFinite(m.x) or not C.isFinite(m.y) or not C.isFinite(m.z) or H.marksT[m.u] then
+                H.marksUnreadable = true
+                break
             end
+            m.t = C.isFinite(m.t) and m.t or m.at
+            H.marksT[m.u] = m
+        end
+        if H.marksUnreadable or (legacy and not MQ.Store.adopt(path, lines, false)) then
+            H.marksT, H.marksUnreadable = {}, true
+            U.log("corpse marks: " .. H.MARKS_FILE .. " unreadable, starting empty; file writes disabled")
         end
     end
     return H.marksT
@@ -1285,7 +1302,7 @@ local function changed(user)
         list[#list + 1] = m
     end
     -- encode gives {} for an empty table
-    if not MQ.Store.writeLines(MQ.Store.path(H.MARKS_FILE), { #list > 0 and U.encode(list) or "[]" }, false) then
+    if H.marksUnreadable or not MQ.Store.writeLines(MQ.Store.path(H.MARKS_FILE), { #list > 0 and U.encode(list) or "[]" }, false) then
         U.log("corpse marks: " .. H.MARKS_FILE .. " not written")
     end
     -- false, never an empty table: that goes as "no args" and the client gets nil (GameServer.java:3501)

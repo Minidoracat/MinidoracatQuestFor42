@@ -156,7 +156,11 @@ Project Zomboid Build 42 MOD，中文名「任務與成就」。單人與多人�
 
 ## 設定檔 config.json
 
-管理面板的設定（限時活動與賽季長度除外）也存成伺服器上的檔案，不進遊戲也能改。位置：伺服器使用者目錄下的 `Lua/MinidoracatQuest/<伺服器名>/`（專用伺服器預設 `~/Zomboid`，Windows 為 `%USERPROFILE%\Zomboid`，可用 `-cachedir` 改）；單人遊戲是 `Zomboid/Lua/MinidoracatQuest/sp_<存檔名>/`，每個存檔各一份（`Zomboid/Lua` 是整台電腦共用的）。開服時 console 會印一行 `[MinidoracatQuestFor42] settings files: Zomboid/Lua/MinidoracatQuest/<資料夾>/`。
+管理面板的設定（限時活動與賽季長度除外）也存成檔案，不進遊戲也能改。先看伺服器 console 的 `settings files:` 或面板「變更紀錄」。`Zomboid` 代表使用者目錄（預設 `~/Zomboid`，Windows 為 `%USERPROFILE%\Zomboid`，指定 `-cachedir` 時換成該目錄）。
+
+- 42.22.2：`Zomboid/Lua/MinidoracatQuest/<伺服器名>/`
+- 42.23 RC4：`Zomboid/mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器名>/`
+- 單人把最後一層換成 `sp_<存檔名>`。例如 42.23 的 Riverside 存檔改 `Zomboid/mod_storage/minidoracatquestfor42/MinidoracatQuest/sp_Riverside/config.json`。
 
 | 檔案 | 用途 |
 |---|---|
@@ -167,7 +171,7 @@ Project Zomboid Build 42 MOD，中文名「任務與成就」。單人與多人�
 - **改了約一分鐘內生效**：伺服器每 60 秒讀一次，內容變了就檢查並套用，記一筆「從 config.json 套用」的變更紀錄，可以在面板復原。伺服器停著時改的，下次開服套用。
 - **只寫要改的值**：沒寫的值都用預設；整組拿掉（例如刪掉 `"exchange"`）就是那一組回到預設。門檻、輪替這類清單一次寫整串；成就的 `titles` 也是整份，沒寫的那一級沒有稱號。
 - **有錯整份不套用**：JSON 格式錯，或有值超出範圍、名稱打錯時，目前的設定不變；`status.json`、伺服器 console 與面板「變更紀錄」頁寫出 JSON 停在第幾行，或出錯的欄位（例如 `daily.pool.d_kill.target`）。
-- **面板改了會改寫檔案**：在面板套用或復原後，伺服器把目前的設定寫回 `config.json`，還沒被讀到的手動修改會被蓋掉。檔案被刪掉時也會重新寫出。
+- **面板改了會改寫檔案**：面板套用或復原會蓋掉還沒讀到的手動修改。新建設定用 JSON 物件，重設請寫 `{}`，不要用 `[]` 或刪檔。同步失敗時先看 `status.json`；舊檔有錯時請在指出的原位置修好，約一分鐘後再看狀態。
 - **面板開著時檔案被套用**：開著的管理面板會跟著換成新的設定。還沒套用的修改如果改到同一項設定，按「套用」時會被擋下並清掉（底部列會說清掉幾項），請在重新載入的設定上重做；改的是別的設定就照常套用。之後在「變更紀錄」按「復原」也會被擋下並重新載入。另一位管理員在面板改了設定時也一樣。
 - **面板沒有的設定**：排行榜（`boards`）、共同目標輪替（`goal.rotation`）、新手稱號與天數（`newbie.title`、`newbie.days`）只能改這個檔。
 - **還原世界存檔時**：開服會套用 `config.json`，設定以檔案為準，不會跟著存檔回到舊值。
@@ -409,7 +413,7 @@ if not isServer() then Events.OnGameStart.Add(register) end   -- 單人
 |---|---|
 | 設定覆寫、賽季、全服任務與共同目標、限時活動、屍潮（目前那一場與最近 20 場結果，每場含每人擊殺、參加人數、MVP 與死亡名單）、贊助募集、全服捐獻、小隊合約、稽核環（最近 500 筆）、兌換統計 | 世界存檔的 Global ModData 共用表 `MinidoracatQuest` |
 | 每個帳號的統計、任務、積分、成就、稱號、偏好、追蹤項目、兌換排隊 | Global ModData 帳號表 `MinidoracatQuest_A00`～`MinidoracatQuest_A15`（16 張，依帳號名分表） |
-| 帳號與 Steam 帳號的綁定 | `Zomboid/Lua/MinidoracatQuest/<伺服器名>/identity.txt` |
+| 帳號與 Steam 帳號的綁定 | 「設定檔」所列伺服器資料夾的 `identity.txt`（私密，勿公開） |
 | 每日事件記錄（任務完成、成就、積分、兌換、賽季、屍潮結果、管理操作等，一行一筆 JSON） | 同資料夾 `events-YYYYMMDD.json`，每天一個 |
 | 管理面板的設定檔、所有預設值、最近一次讀檔結果 | 同資料夾 `config.json`、`defaults.json`、`status.json`（見「設定檔 config.json」） |
 | 最大的屍潮編號（當機回到舊存檔後，新的屍潮不會用到舊編號；兩個檔輪流寫，一個寫壞了還有另一個。寫不進去時那一場不開，「開一場」顯示「伺服器無法讀寫檔案」） | 同資料夾 `horde-seq-1.txt`、`horde-seq-2.txt` |
@@ -417,8 +421,8 @@ if not isServer() then Events.OnGameStart.Add(register) end   -- 單人
 | 稽核記錄 | `Zomboid/Logs/*_MinidoracatQuest.txt` |
 
 - Global ModData 共 17 張表，放在世界存檔裡，跟著存檔備份與回滾。這些表不放 Steam 帳號與私人資料。
-- 事件記錄檔每天新增一個、不壓縮，本 MOD 只寫不讀。Lua 不能刪檔，舊檔請服主自行封存或刪除。
-- 備份或搬伺服器時，世界存檔和 `Zomboid/Lua/MinidoracatQuest/<伺服器名>/` 要一起處理；少了 `identity.txt`，Steam 伺服器上已綁定的名字要等本人重新上線才會再綁定。只還原世界存檔時，設定仍以這個資料夾的 `config.json` 為準。
+- **升版前先停服備份**：世界存檔、上述新舊兩個資料夾和其中的 `*.migrated.txt` 要成套保存。第一次開服會核對並轉存舊綁定和有效設定；當日有新事件才轉存當日記錄。舊檔原地保留，舊日期請到原資料夾查，不要把同一天的新舊數字相加。記錄每天一檔、不壓縮，由服主封存。
+- **衝突時不要刪檔試錯**：同名卻無轉存紀錄、已轉存的檔案遺失或內容損壞，可能暫停 Steam 身分驗證或該檔寫入。停服，比對備份和兩處的完整內容，保留升版後新增的綁定與事件，核對後才恢復。降版會重新讀舊目錄；要先把核對過的最新資料與對應世界存檔一起還原，不能直接切回。只還原世界存檔不會還原外部設定。降版後若有新增資料，再升版前先停服對帳，另用乾淨的快取副本重新轉存；沿用上次升版的收據不會自動合併。
 
 ## 已知限制與殘餘風險
 

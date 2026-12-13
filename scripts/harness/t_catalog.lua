@@ -27,6 +27,11 @@ return function(T)
             end,
         }
         ISReadABook = { complete = function() return "read-result" end }
+        ISFixVehiclePartAction = { complete = function(self)
+            self.item.cond = self.after
+            if self.repaired then self.item.count = self.item.count + 1 end
+            return self.ok
+        end }
         ISMoveablesAction = { complete = function() return true end }
         ISBuildIsoEntity = {
             create = function(self) if self.ok then self:updateModData() end return nil end,
@@ -286,6 +291,17 @@ return function(T)
     local p = human(T.player({ name = "alice", x = 10800, y = 9900, hours = 30 }))
     local function tot(stat) local a = Q.Store.account("alice", false) return a and a.total[stat] or 0 end
     T.cmd(p, "hello")   -- the poll waits for the hello's import (Trackers.pollPlayer)
+
+    local part = { cond = 90, count = 0, getCondition = function(it) return it.cond end,
+        getHaveBeenRepaired = function(it) return it.count end }
+    local function repair(after, ok, repaired)
+        part.cond = 90
+        return ISFixVehiclePartAction.complete({ character = p, item = part, after = after, ok = ok, repaired = repaired })
+    end
+    T.check(repair(100, false, false) == false and tot("mech.repair") == 0, "armor topped up a refused repair")
+    T.check(repair(95, true, false) and repair(89, true, false) and tot("mech.repair") == 0,
+        "a true result and even a net gain from armor do not turn a failed repair into a success")
+    T.check(repair(97, true, true) and tot("mech.repair") == 1, "successful part repair counted exactly once")
 
     -- crafting: result passed through; counted only when logic:performCurrentRecipe() returned true
     local act = { character = p, craftRecipe = recipe("Soup", "Cooking"), logic = logic(true, "Soup") }

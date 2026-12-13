@@ -14,6 +14,13 @@ function U.log(msg)
     print(C.LOG_PREFIX .. tostring(msg))
 end
 
+-- Paths sent over the wire stay relative. Never send the host's absolute cache directory.
+function U.storageRoot()
+    if getModStorage ~= nil then return "mod_storage/minidoracatquestfor42/" end
+    -- compat-4222: drop this return when stable; keep the mod_storage root.
+    return "Lua/"
+end
+
 -- Log field: no newlines, tabs or square brackets (forged columns, pitfalls.md "Log").
 function U.logSafe(v)
     return (string.gsub(tostring(v), "[%c%[%]]", "_"))
@@ -227,6 +234,25 @@ local function utf8char(cp)
     end
     return string.char(240 + math.floor(cp / 262144), 128 + math.floor(cp / 4096) % 64,
         128 + math.floor(cp / 64) % 64, 128 + cp % 64)
+end
+
+-- DataInputStream.readLine maps each byte to one char. Only the non-ASCII Kahlua case needs encoding.
+function U.matchesBytes(text, bytes)
+    if text == bytes then return true end
+    local i, j = 1, 1
+    while i <= #text do
+        local cp = string.byte(text, i)
+        if cp >= 55296 and cp <= 56319 then
+            i = i + 1
+            local lo = string.byte(text, i)
+            if not lo or lo < 56320 or lo > 57343 then return false end
+            cp = 65536 + (cp - 55296) * 1024 + lo - 56320
+        end
+        local s = utf8char(cp)
+        if string.sub(bytes, j, j + #s - 1) ~= s then return false end
+        i, j = i + 1, j + #s
+    end
+    return j == #bytes + 1
 end
 
 -- Decoder state: p = position; every reader returns value, ok. far = the furthest token start reached, which is

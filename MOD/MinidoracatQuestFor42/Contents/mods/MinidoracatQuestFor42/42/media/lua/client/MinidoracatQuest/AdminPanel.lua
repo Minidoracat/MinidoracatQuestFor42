@@ -1438,7 +1438,14 @@ A.pages.history = {
         F:listEnd(L, getText("IGUI_MQ_Admin_HistoryEmpty"))
         F:head("io", getText("IGUI_MQ_Admin_FileHead"))
         -- the folder this server really uses (cfg.get dir; single player: sp_<save>)
-        F:text("ion", getText("IGUI_MQ_Admin_FileNote", "Zomboid/Lua/" .. tostring(P.dir or "MinidoracatQuest/")), "textMuted")
+        local dir = tostring(P.dir or "MinidoracatQuest/")
+        local current = "Zomboid/" .. MQ.Util.storageRoot() .. dir
+        local conflict = P.file and P.file.conflict
+        local note = conflict and getText("IGUI_MQ_Admin_FileConflict", "Zomboid/Lua/" .. dir, current)
+            or P.file and P.file.legacy and getText("IGUI_MQ_Admin_FileLegacy", "Zomboid/Lua/" .. dir, current)
+            or getText("IGUI_MQ_Admin_FileNote", current)
+        F:text("ion", note, conflict and "errorText" or "textMuted")
+        if conflict then return end
         F:text("ioo", getText("IGUI_MQ_Admin_FileOnly"), "textMuted")
         if type(P.file) == "table" then F:text("ios", A.fileText(P.file), P.file.ok and "textMuted" or "errorText") end
     end,

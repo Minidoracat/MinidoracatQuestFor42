@@ -579,7 +579,7 @@ local function applyChanges(changes, summary, actor)
 end
 
 -- ===== config.json: the overrides as a file the owner can edit (section 3.5) =====
--- <cacheDir>/Lua/MinidoracatQuest/<server>/config.json holds the overrides tree (only values that differ from the
+-- The private config.json holds the overrides tree (only values that differ from the
 -- defaults). The server reads it at start and every POLL_MS (Server.onTick runs with nobody online too); a changed,
 -- valid file is applied like a panel change: a history entry by "config.json" that can be undone. A file that does
 -- not parse or validate is left as it is and the settings in effect stay; status.json, the server log and the
@@ -593,11 +593,7 @@ Cf.file = Cf.file or {}            -- { last = text applied or written, nextPoll
 
 local function pad2(n) return n < 10 and ("0" .. n) or tostring(n) end
 
--- text, or nil when the file does not exist, false when it cannot be read
-local function readText(name)
-    local lines = Q.Store.readLines(Q.Store.path(name), 100000)
-    if type(lines) ~= "table" then return lines end
-    local text = table.concat(lines, "\n")
+local function stripBom(text)
     -- the byte order mark some editors write: one char in Kahlua (Java strings), three bytes in standard Lua
     local b = string.byte(text, 1)
     if b == 65279 then return string.sub(text, 2) end
@@ -605,10 +601,8 @@ local function readText(name)
     return text
 end
 
--- true when the file reads back as text (getFileWriter reports no I/O error)
 local function writeText(name, text)
-    if text == nil or not Q.Store.writeLines(Q.Store.path(name), { text }, false) then return false end
-    return readText(name) == text
+    return text ~= nil and Q.Store.writeLines(Q.Store.path(name), { text }, false)
 end
 
 -- st = { ok, source = "boot" | "file" | "panel", changed? (a read), why?, path?, line? }: kept for cfg.get, written to
@@ -620,9 +614,13 @@ local function setStatus(st)
     st.at, st.rev = t, Q.Store.root().config.rev
     st.time = string.format("%d-%s-%s %s:%s:%s UTC", y, pad2(m), pad2(d), pad2(math.floor(s / 3600)),
         pad2(math.floor(s / 60) % 60), pad2(s % 60))
+    st.legacy = Cf.file.legacy or nil
+    st.conflict = Cf.file.conflict or nil
     Cf.file.status = st
-    writeText(Cf.STATUS_FILE, U.encode(st, true))
-    if st.why == "read" or st.why == "write" then
+    if not writeText(Cf.STATUS_FILE, U.encode(st, true)) then U.log("status.json write failed") end
+    if st.conflict then
+        U.log("config.json migration unconfirmed; stop the server and check both roots and the receipt: " .. Q.Store.path(Cf.FILE))
+    elseif st.why == "read" or st.why == "write" then
         U.log("config.json could not be " .. (st.why == "read" and "read" or "written") .. " (" .. st.source .. ")")
     elseif not st.ok then
         U.log("config.json not applied (" .. st.source .. "): " .. U.logSafe(st.why)
@@ -634,11 +632,26 @@ local function setStatus(st)
     end
 end
 
+local function readConfig()
+    local lines, legacy, conflict = Q.Store.readPrivate(Q.Store.path(Cf.FILE), 100000, false)
+    Cf.file.conflict, Cf.file.legacy = conflict, legacy
+    return lines, legacy
+end
+
 -- writes the settings in effect to config.json
 local function mirror(source)
+    local lines, legacy = readConfig()
+    if lines == false then return setStatus({ ok = false, source = source, why = "read" }) end
+    if legacy then
+        -- Keep the exact parse error for the administrator instead of replacing it with an I/O error.
+        local f = Cf.file
+        if f.status and f.status.legacy and f.last == stripBom(table.concat(lines, "\n")) then return end
+        f.last = nil
+        return setStatus({ ok = false, source = source, why = "write" })
+    end
     local text = U.encode(Cf.overrides(), true)
     if writeText(Cf.FILE, text) then
-        Cf.file.last = text
+        Cf.file.last, Cf.file.legacy = text, false
         setStatus({ ok = true, source = source })
     else
         setStatus({ ok = false, source = source, why = "write" })
@@ -786,9 +799,9 @@ function Cf.migrate(tree)
 end
 
 -- source "boot" | "file"
-local function applyFile(text, source)
+local function applyFile(text, source, lines)
     local tree, why, line = U.decode(text, Cf.FILE_BYTES)
-    if type(tree) ~= "table" then
+    if type(tree) ~= "table" or not string.find(text, "^%s*{") then
         return setStatus({ ok = false, source = source, why = why == "TOO_LARGE" and "too large" or "json", line = line })
     end
     local migrated = Cf.migrate(tree)
@@ -802,9 +815,32 @@ local function applyFile(text, source)
         Q.Audit.add("admin", Cf.FILE_ACTOR, nil, { op = "cfg.file" })
         if Q.EventLog then Q.EventLog.write("admin", Cf.FILE_ACTOR, { op = "cfg.file" }) end
     end
-    setStatus({ ok = true, source = source, changed = #changes })
-    -- the file still has the old keys: write it in the new shape
-    if migrated then mirror(source) end
+    if Cf.file.legacy then
+        if not Q.Store.adopt(Q.Store.path(Cf.FILE), lines, false) then
+            Cf.file.last = nil
+            readConfig()
+            return setStatus({ ok = false, source = source, why = "write" })
+        end
+        Cf.file.legacy = false
+    end
+    if migrated then mirror(source)
+    else setStatus({ ok = true, source = source, changed = #changes }) end
+end
+
+local function syncFile(source)
+    local f = Cf.file
+    local previous = f.legacy
+    local lines, legacy = readConfig()
+    if lines == false then
+        f.last = nil
+        return setStatus({ ok = false, source = source, why = "read" })
+    end
+    if not lines then return mirror(source) end
+    local text = stripBom(table.concat(lines, "\n"))
+    if text == f.last and legacy == previous then return end
+    f.last = text
+    if legacy then U.log("legacy settings source: Zomboid/Lua/" .. Q.Store.path(Cf.FILE)) end
+    applyFile(text, source, lines)
 end
 
 -- true, historyId, rev | false, code, detail
@@ -850,30 +886,22 @@ end
 function Cf.fileBoot()
     Cf.file = { nextPoll = getTimestampMs() + Cf.POLL_MS }
     if not Q.Store.ready() or Q.Store.readOnly then return end
-    U.log("settings files: Zomboid/Lua/" .. Q.Store.path(""))   -- the folder owners look for (sp_<save> in single player)
+    U.log("settings files: Zomboid/" .. U.storageRoot() .. Q.Store.path(""))
     if Cf.migrate(Q.Store.root().config.overrides) then
         Cf.invalidate()
         U.log("config: hordes settings moved to the windows / presets shape")
     end
     local defaults, all = {}, Cf.defaults()
     for k in pairs(Cf.SCHEMA) do defaults[k] = all[k] end
-    writeText(Cf.DEFAULTS_FILE, U.encode(defaults, true))
-    local text = readText(Cf.FILE)
-    if text == nil then return mirror("boot") end
-    if text == false then return setStatus({ ok = false, source = "boot", why = "read" }) end
-    Cf.file.last = text
-    applyFile(text, "boot")
+    if not writeText(Cf.DEFAULTS_FILE, U.encode(defaults, true)) then U.log("defaults.json write failed") end
+    syncFile("boot")
 end
 
--- Server.onTick: reads config.json every POLL_MS and applies it when the text changed; a deleted file is written again
+-- Server.onTick: poll for manual edits. Never regenerate a missing file that has a migration receipt.
 function Cf.fileTick(now)
     local f = Cf.file
     if f.nextPoll == nil or now < f.nextPoll then return end
     f.nextPoll = now + Cf.POLL_MS
     if not Q.Store.ready() or Q.Store.readOnly then return end
-    local text = readText(Cf.FILE)
-    if text == nil then return mirror("file") end
-    if text == false or text == f.last then return end
-    f.last = text
-    applyFile(text, "file")
+    syncFile("file")
 end

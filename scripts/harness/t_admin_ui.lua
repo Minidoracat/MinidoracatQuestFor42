@@ -595,7 +595,19 @@ return function(T)
         and A.summaryText("Tiers of X") == "Tiers of X",
         "server-written history summaries get translated, admin-typed ones stay")
     local gt = getText
-    getText = function(key, a, b) return key .. "|" .. tostring(a) .. "|" .. tostring(b) end
+    local savedFile, storage, notice = P.file, getModStorage
+    getModStorage = function() error("only the server opens files") end
+    getText = function(key, a, b)
+        if key == "IGUI_MQ_Admin_FileLegacy" or key == "IGUI_MQ_Admin_FileConflict" then notice = {key, a, b} end
+        return key .. "|" .. tostring(a) .. "|" .. tostring(b)
+    end
+    for flag, key in pairs({legacy="IGUI_MQ_Admin_FileLegacy", conflict="IGUI_MQ_Admin_FileConflict"}) do
+        P.file = { [flag] = true, why = "read", at = now }
+        A.layout(P)
+        T.check(notice and notice[1] == key and notice[2] == "Zomboid/Lua/" .. P.dir
+            and notice[3] == "Zomboid/mod_storage/minidoracatquestfor42/" .. P.dir, "history shows both directories: " .. flag)
+    end
+    P.file, getModStorage = savedFile, storage
     T.check(A.summaryText("event.add 3 Weekend Rush") == "IGUI_MQ_Admin_HistEventAdd|Weekend Rush|nil"
         and A.summaryText("event.remove 3") == "IGUI_MQ_Admin_HistEventRemove|#3|nil",
         "event summaries show the event name, older rows the id")

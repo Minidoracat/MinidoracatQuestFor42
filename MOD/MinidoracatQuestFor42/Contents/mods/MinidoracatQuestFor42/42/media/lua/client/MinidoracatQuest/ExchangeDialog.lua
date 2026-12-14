@@ -26,14 +26,20 @@ X.REASON = {
 
 function X.visible() return X.win ~= nil and X.win:isVisible() end
 
-function X.build(UI)
-    local theme = D.theme(UI)
+-- the cap grows with the font (480 at a 16 px Small font; TR at font size 5 ran past 480, quest-ui-tr5-1212a)
+local function width()
+    local cap = math.min(math.max(480, 24 * D.fontH(nil)), getCore():getScreenWidth() - 40)
     local w = 380
     for _, k in ipairs({ "IGUI_MQ_UI_PointsNoteEx", "IGUI_MQ_UI_ExQueuedBody", "IGUI_MQ_UI_ExTitle" }) do
-        w = math.max(w, math.min(480, D.textW(getText(k)) * 0.6 + 2 * PAD))
+        w = math.max(w, math.min(cap, D.textW(getText(k)) * 0.6 + 2 * PAD))
     end
-    -- the amount row never wraps: field 120 + "points = N coins" (ES / PTBR / TR ran past 380, quest-ui-es-1023h)
-    w = math.max(w, math.min(480, 120 + 8 + D.textW(getText("IGUI_MQ_UI_ExArrowCoins", "00,000")) + 2 * PAD + 8))
+    -- the amount row on one line: field 120 + "points = N coins" (ES / PTBR / TR ran past 380, quest-ui-es-1023h)
+    return math.max(w, math.min(cap, 120 + 8 + D.textW(getText("IGUI_MQ_UI_ExArrowCoins", "00,000")) + 2 * PAD + 8))
+end
+
+function X.build(UI)
+    local theme = D.theme(UI)
+    local w = width()
     local core = getCore()
     local win = UI.Window.new({ x = math.floor((core:getScreenWidth() - w) / 2), y = math.floor(core:getScreenHeight() / 3),
         width = w, height = 260, title = getText("IGUI_MQ_UI_ExTitle"), icon = "coins", theme = theme,
@@ -149,6 +155,7 @@ end
 
 function X.layout()
     local UI, theme, win = X.UI, X.theme, X.win
+    if win.width ~= width() then win:setWidth(width()) end   -- the font changed since it was built
     X.pool:begin()
     local b = D.begin(X.canvas)
     local w = win.width - 2 * PAD
@@ -164,9 +171,13 @@ function X.layout()
     X.field:setX(x)
     X.field:setY(top + y)
     local fh = X.field.height
-    b:text(x + X.field.width + 8, y + math.floor((fh - lh) / 2),
-        getText("IGUI_MQ_UI_ExArrowCoins", D.num(q.coins)), "text")
-    y = y + fh + 8
+    local coins = getText("IGUI_MQ_UI_ExArrowCoins", D.num(q.coins))
+    if X.field.width + 8 + D.textW(coins, nil) <= w then
+        b:text(x + X.field.width + 8, y + math.floor((fh - lh) / 2), coins, "text")
+        y = y + fh + 8
+    else   -- a long amount or a narrow screen: under the field
+        y = b:para(x, y + fh + 4, coins, w, "text", nil) + 6
+    end
     if X.phase == "input" then
         local picks = {}
         for _, n in ipairs({ 50, 100 }) do
@@ -189,13 +200,18 @@ function X.layout()
     else
         local title, body, tok = resultLines(q)
         if title ~= nil then
+            local heads = D.wrap(UI, title, w - 20, UIFont.Small)   -- the title wraps too (TR 467 > 456 at font size 5)
             local lines = D.wrap(UI, body, w - 20, UIFont.Small)
-            local h = 10 + lh + 4 + #lines * (lh + 2) + 8
+            local h = 10 + #heads * (lh + 2) + 2 + #lines * (lh + 2) + 8
             local c = b:col(tok)
             b:fill(x, y, w, h, { r = c.r, g = c.g, b = c.b, a = 0.12 })
             b:border(x, y, w, h, c)
-            b:text(x + 10, y + 8, title, c)
-            local ly = y + 8 + lh + 4
+            local ly = y + 8
+            for _, l in ipairs(heads) do
+                b:text(x + 10, ly, l, c)
+                ly = ly + lh + 2
+            end
+            ly = ly + 2
             for _, l in ipairs(lines) do
                 b:text(x + 10, ly, l, "text")
                 ly = ly + lh + 2

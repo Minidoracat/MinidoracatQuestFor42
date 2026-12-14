@@ -175,8 +175,7 @@ local function openList(b, page, x, y, w, ct, can, bal, pending)
     return b:listEnd(L, y) + GAP
 end
 
--- the templates as a table: contract | time limit | per-member target | stake | Start...; when the columns leave the
--- names under 80 px, each template is an entry instead (name and action, the three values on one wrapped line)
+-- Use the stacked entry when the other columns would cut a template name.
 local function startTable(b, page, x, y, w, ct, can, bal, pending)
     local rows = {}
     local hName, hLim, hGoal, hStake = getText("IGUI_MQ_Contract_Col"), getText("IGUI_MQ_Contract_ColLimit"),
@@ -201,7 +200,7 @@ local function startTable(b, page, x, y, w, ct, can, bal, pending)
     local gx = sx - 12 - goalW
     local lx = gx - 12 - limW
     local L = b:list(x, y, w)
-    if lx - 12 - (x + 8) < math.min(nameW, 80) then
+    if lx - 12 - (x + 8) < nameW then
         local dot = getText("IGUI_MQ_Contract_Dot")
         for i, r in ipairs(rows) do
             if i > 1 then b:listSep(L, y) end
@@ -210,7 +209,7 @@ local function startTable(b, page, x, y, w, ct, can, bal, pending)
         return b:listEnd(L, y) + GAP
     end
     b:listHead(L, lh + 8)
-    b:fitText(x + 8, y + 4, hName, lx - 12 - (x + 8), "text", nil)
+    b:text(x + 8, y + 4, hName, "text", nil)
     b:text(lx, y + 4, hLim, "text", nil)
     b:text(gx, y + 4, hGoal, "text", nil)
     b:text(sx, y + 4, hStake, "text", nil)
@@ -218,7 +217,7 @@ local function startTable(b, page, x, y, w, ct, can, bal, pending)
     for i, r in ipairs(rows) do
         if i > 1 then b:listSep(L, y) end
         local ty = y + 6
-        b:fitText(x + 8, ty, r.name, lx - 12 - (x + 8), "text", nil)
+        b:text(x + 8, ty, r.name, "text", nil)
         b:text(lx, ty, r.lim, "text", nil)
         b:text(gx, ty, r.goal, "text", nil)
         b:text(sx, ty, r.stake, D.EXTRA.gold, nil)
@@ -378,8 +377,7 @@ local function recentRow(e)
     return r
 end
 
--- ===== recent contracts (records.contracts): time | contract | squad | me; when the name column would be under
--- 60 px, the squad and me go under the name =====
+-- ===== recent contracts: stack the results below the name if a row would lose the contract or squad size =====
 local function recent(page, b, x, y, w)
     y = b:section(x, y, x + w, getText("IGUI_MQ_Contract_Recent"), nil)
     local wy, ry = D.recordsWait(page, b, x, y, w)
@@ -393,9 +391,11 @@ local function recent(page, b, x, y, w)
     local hTime, hName = getText("IGUI_MQ_UI_ColTime"), getText("IGUI_MQ_Contract_Col")
     local hTeam, hYou = getText("IGUI_MQ_Contract_ColTeam"), getText("IGUI_MQ_Contract_You")
     local rows, timeW, teamW, youW = {}, D.textW(hTime, nil), D.textW(hTeam, nil), D.textW(hYou, nil)
+    local nameW = D.textW(hName, nil)
     for _, e in ipairs(list) do
         if type(e) == "table" then
             local r = recentRow(e)
+            nameW = math.max(nameW, D.textW(r.name, nil))
             timeW, teamW = math.max(timeW, D.textW(r.time, nil)), math.max(teamW, 20 + D.textW(r.team, nil))
             youW = math.max(youW, (r.youIcon and 20 or 0) + D.textW(r.you, nil))
             rows[#rows + 1] = r
@@ -405,12 +405,11 @@ local function recent(page, b, x, y, w)
     local nameX = x + 8 + timeW + 12
     local youX = x + w - 8 - youW
     local teamX = youX - 12 - teamW
-    local nameW = teamX - 12 - nameX
-    local wide = nameW >= 60
+    local wide = teamX - 12 - nameX >= nameW
     if wide then
         b:listHead(L, lh + 8)
         b:text(x + 8, y + 4, hTime, "text", nil)
-        b:fitText(nameX, y + 4, hName, nameW, "text", nil)
+        b:text(nameX, y + 4, hName, "text", nil)
         b:text(teamX, y + 4, hTeam, "text", nil)
         b:text(youX, y + 4, hYou, "text", nil)
         y = y + lh + 8
@@ -420,7 +419,7 @@ local function recent(page, b, x, y, w)
         local ty = y + 6
         b:text(x + 8, ty, r.time, "textMuted", nil)
         if wide then
-            b:fitText(nameX, ty, r.name, nameW, "text", nil)
+            b:text(nameX, ty, r.name, "text", nil)
             marked(b, teamX, ty, r.teamIcon, r.team, r.teamTok, teamW)
             y = marked(b, youX, ty, r.youIcon, r.you, r.youTok, youW) + 4
         else

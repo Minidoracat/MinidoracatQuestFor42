@@ -17,7 +17,7 @@
 [h2]🚀 快速上手[/h2]
 [olist]
 [*] 點家族工具列的獎盃圖示，打開「任務與成就」
-[*] 在「每日任務」看今天的任務，照常玩就會自動推進
+[*] 在「每日任務」按「追蹤」，就能在畫面左上看進度，任務名稱太長時會自動換行
 [*] 完成任務、解鎖成就賺積分，到「排行榜」看名次
 [*] 到「積分」頁花積分：多換任務、連續保護、積分稱號與稱號顏色；伺服器有經濟系統時還能換成倖存幣
 [/olist]
@@ -37,6 +37,7 @@
 
 [h2]🔗 Minidoracat 全系列[/h2]
 其他作品都在[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3809297109]Minidoracat 全系列收藏[/url]，依需求自選訂閱。
+作者的伺服器：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3855020552]Minidoracat B42 PVE 伺服器 MOD 合集[/url]（台灣主機、純 PVE）。
 
 [h2]💬 回報與交流[/h2]
 [list]

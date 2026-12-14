@@ -20,9 +20,12 @@ local PAD = 14
 
 function X.visible() return X.win ~= nil and X.win:isVisible() end
 
+-- wider with the font, as PledgeDialog (400 at a 16 px Small font)
+local function width() return math.min(math.max(400, 20 * D.fontH(nil)), getCore():getScreenWidth() - 40) end
+
 function X.build(UI)
     local theme = D.theme(UI)
-    local w = 400
+    local w = width()
     local core = getCore()
     local win = UI.Window.new({ x = math.floor((core:getScreenWidth() - w) / 2), y = math.floor(core:getScreenHeight() / 3),
         width = w, height = 220, title = getText("IGUI_MQ_UI_DonateTitle"), icon = "skull", theme = theme,
@@ -96,6 +99,7 @@ end
 
 function X.layout()
     local UI, theme, win = X.UI, X.theme, X.win
+    if win.width ~= width() then win:setWidth(width()) end   -- the font changed since it was built
     X.pool:begin()
     local b = D.begin(X.canvas)
     local w = win.width - 2 * PAD

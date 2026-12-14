@@ -201,6 +201,11 @@ local function spend(b, page, x, y, w, s)
     if #list == 0 then return y end
     y = b:section(x, y, x + w, getText("IGUI_MQ_UI_HordeSpend"), nil)
     local side = #list == 2 and w >= 600
+    if side and s.donate.on then
+        local label = tonumber(s.donate.hordeAt) and "IGUI_MQ_UI_DonateOpenNext" or "IGUI_MQ_UI_DonateOpen"
+        -- Button text has 10 px padding on each side, in addition to the card padding.
+        side = D.textW(getText(label), nil) + 20 + 2 * CPAD <= math.floor((w - GAP) / 2)
+    end
     local cw = side and math.floor((w - GAP) / 2) or w
     local row, h = {}, 0
     for i, it in ipairs(list) do
@@ -228,9 +233,9 @@ local function tiles(b, page, x, y, w)
     if wy ~= nil then return wy end
     y = ry
     local n = #P.TILES
-    local cols = w >= 480 and n or 2
-    local tw = math.floor((w - (cols - 1) * GAP) / cols)
     local mh, lh, pad = D.fontH(UIFont.Medium), D.fontH(nil), 8
+    local cols = w >= math.max(480, n * (6 * lh + 2 * pad) + (n - 1) * GAP) and n or 2
+    local tw = math.floor((w - (cols - 1) * GAP) / cols)
     local h = pad + lh + 2 + mh + pad
     for i, stat in ipairs(P.TILES) do
         local tx = x + ((i - 1) % cols) * (tw + GAP)
@@ -310,28 +315,35 @@ local function recent(page, b, x, y, w)
     local ptsR = x + w - 8 - (btnW > 0 and btnW + 12 or 0)
     local mineR = ptsR - ptsW - 12
     local resW = mineR - mineW - 12 - resX
+    -- Keep the result readable when the other columns leave only a few characters.
+    local below = resW < math.max(D.textW(hRes, nil), 8 * D.fontH(nil))
+    if below then
+        ptsR = x + w - 8
+        mineR = ptsR - ptsW - 12
+        placeW = mineR - mineW - 12 - placeX
+        resX, resW = x + 8, w - 16
+    end
     b:listHead(L, rh)
     b:text(x + 8, y + 4, hTime, "text", nil)
     b:fitText(placeX, y + 4, hPlace, placeW, "text", nil)
-    b:fitText(resX, y + 4, hRes, resW, "text", nil)
+    if not below then b:text(resX, y + 4, hRes, "text", nil) end
     b:textRight(mineR, y + 4, hMine, "text", nil)
     b:textRight(ptsR, y + 4, hPts, "text", nil)
     y = y + rh
     for i, r in ipairs(rows) do
         if i > 1 then b:listSep(L, y) end
         b:text(x + 8, y + 4, r[1], "textMuted", nil)
-        b:fitText(placeX, y + 4, r[2], placeW, "text", nil)
         b:textRight(mineR, y + 4, r[5], r[6], nil)
         b:textRight(ptsR, y + 4, r[7], r[8], nil)
-        local bottom = y + rh
+        local bottom = b:para(placeX, y + 4, r[2], placeW, "text", nil) + 2
+        local ry, rw = below and bottom or y, resW
         if r.btn ~= nil then
             r.btn:setX(x + w - 8 - r.btn.width)
-            r.btn:setY(y + 2)
-            bottom = math.max(bottom, y + r.btn.height + 4)
+            r.btn:setY(ry + 2)
+            bottom = math.max(bottom, ry + r.btn.height + 4)
+            if below then rw = rw - r.btn.width - 12 end
         end
-        -- the result wraps: ES "Falló en la oleada 2: se acabó el tiempo (1 despejadas)" lost the cleared waves
-        -- to the cut (quest-hui-es-1027b); one line keeps the row at rh
-        y = math.max(bottom, b:para(resX, y + 4, r[3], resW, r[4], nil) + 2)
+        y = math.max(bottom, b:para(resX, ry + 4, r[3], rw, r[4], nil) + 2)
     end
     y = b:listEnd(L, y)
     return b:para(x, y + 6, getText("IGUI_MQ_UI_HordesNote"), w, "textMuted", nil) + GAP

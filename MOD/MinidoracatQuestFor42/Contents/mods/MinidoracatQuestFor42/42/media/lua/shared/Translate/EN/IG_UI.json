@@ -1647,7 +1647,7 @@
   "IGUI_MQ_UI_TitleCondNewbie": "Finish every newcomer quest step within %1 days",
   "IGUI_MQ_UI_TitleCondRank": "Season %1 points: %2",
   "IGUI_MQ_UI_TitleCondFirst": "Season %1: #1 on \"%2\"",
-  "IGUI_MQ_WhatsNew": "New quest window layout with your points balance always at the top. Server-wide donations moved to Hordes.",
+  "IGUI_MQ_WhatsNew": "Long quest names wrap in the tracker. Your points balance is easier to read in large fonts.",
   "IGUI_MQ_Code_PRICE_CHANGED": "The server owner just changed the price. The screen now shows the new price; check it and try again.",
   "IGUI_MQ_Code_SHOP_OFF": "The server owner has turned this use of points off. No points were spent.",
   "IGUI_MQ_Code_SHIELD_HELD": "You already have a streak shield. You can buy another once it is used.",

@@ -17,7 +17,7 @@
 [h2]🚀 快速上手[/h2]
 [olist]
 [*] 点家族工具栏的奖杯图标，打开“任务与成就”
-[*] 在“每日任务”查看今天的任务，正常游玩就会自动推进
+[*] 在“每日任务”点击“追踪”，就能在画面左上角查看进度，任务名称过长时会自动换行
 [*] 完成任务、解锁成就赚积分，到“排行榜”查看名次
 [*] 到“积分”页花积分：多换任务、连续保护、积分称号与称号颜色；服务器装有经济系统时还能换成幸存币
 [/olist]
@@ -37,6 +37,7 @@
 
 [h2]🔗 Minidoracat 全系列[/h2]
 其他作品都在[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3809297109]Minidoracat 全系列收藏[/url]，按需自选订阅。
+作者的服务器：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3855020552]Minidoracat B42 PVE 服务器 MOD 合集[/url]（台湾主机、纯 PVE）。
 
 [h2]💬 反馈与交流[/h2]
 [list]

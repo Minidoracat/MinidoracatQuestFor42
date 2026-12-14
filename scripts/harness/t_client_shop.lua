@@ -488,6 +488,15 @@ return function(T)
     local fill = X.pool.items.fill
     check(X.win.title == "IGUI_MQ_UI_FundPledgeTitle" and fill ~= nil and fill.visible ~= false and fill.opts.title == "IGUI_MQ_UI_FundFill|150",
         "Fill the remaining 150")
+    do
+        local field = X.field
+        local original = field.width
+        field.width = X.win.width - 2 * field.x
+        X.layout()
+        check(fill.y >= field.y + field.height and fill.x + fill.width <= X.win.width
+            and X.pool.items.submit.y >= fill.y + fill.height, "a long Fill action fits between the amount and Submit")
+        field.width = original
+    end
     X.onText("10")
     check(X.pool.items.submit.enabled == false and drew({ canvas = X.canvas }, "IGUI_MQ_UI_FundMin|50"), "below the least: says so, cannot send")
     local bal, num = C.state.points.balance, MQ.Draw.num
@@ -546,6 +555,15 @@ return function(T)
     local elite = 0
     for i = 1, X.canvas.n do if X.canvas.ops[i].s == "IGUI_MQ_UI_TierElite" then elite = elite + 1 end end
     check(elite == 1, "only the last tier says it has its own achievement")
+    do   -- the mock names are long: the chip cannot sit between the name and the price here
+        local et, pt
+        for i = 1, X.canvas.n do
+            local o = X.canvas.ops[i]
+            if o.s == "IGUI_MQ_UI_TierElite" then et = o elseif o.s == "IGUI_MQ_UI_PointsN|2,500" then pt = o end
+        end
+        check(et ~= nil and pt ~= nil and (et.y >= pt.y + pt.h or et.x + et.w + D.CHIP_PADX <= pt.x - pt.w),
+            "the own-achievement chip never runs into the price: beside it with room, else under the name")
+    end
     press(t3)
     check(t3.active == true and t1.active == false and drew(cv, "IGUI_MQ_UI_FundGot|0|2,500"), "picking Nightmare: its price is the goal")
     X.onText("300")

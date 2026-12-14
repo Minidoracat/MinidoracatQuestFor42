@@ -1183,6 +1183,99 @@ return function(T)
     Hd.layout(hp)
     T.check(hp.mapHit == nil and drewOp("IGUI_MQ_UI_Map") == nil and #hp.hits == 5, "map not allowed: the button is gone")
     T.mapAllowed, T.mapShown = true, {}
+
+    T.section("tracker texts wrap with the automatic width (TR at font size 5)")
+    do   -- its own locals: the scenario function is at Lua's 200
+    local realWrap, realFit, step = UI.Text.wrap, UI.Text.fit, D.fontH() + 2
+    UI.CAPABILITIES.textWrap = true
+    -- the fake font is 7 px a character: wrap cuts every maxW / 7 characters, fit cuts to "..."
+    UI.Text.wrap = function(s, w)
+        local n, out = math.max(1, math.floor(w / 7)), {}
+        for i = 1, #s, n do out[#out + 1] = string.sub(s, i, i + n - 1) end
+        return out
+    end
+    UI.Text.fit = function(s, w) return #s * 7 <= w and s or string.sub(s, 1, math.max(0, math.floor(w / 7) - 3)) .. "..." end
+    -- every line of s at x from y down, one line apart (joined they are s: what the scenario's "drawn whole" reads)
+    local function drewLines(s, w, x, y)
+        local ls = UI.Text.wrap(s, w)
+        for i, l in ipairs(ls) do
+            local o = drewOp(l)
+            if o == nil or o.x ~= x or o.y ~= y + (i - 1) * step then return 0 end
+        end
+        return #ls
+    end
+    local function tipOf(s)
+        for _, t in ipairs(hp.tips) do if t.text == s then return t end end
+        return nil
+    end
+    -- the rows' rowH add up to the panel and its background; each unpin target is its row's height
+    local function heightsAgree()
+        local y = Hd.titleH()
+        for _, r in ipairs(hp.rows) do y = y + Hd.rowH(r) end
+        for i, h in ipairs(hp.hits) do
+            if h.y1 - h.y0 ~= Hd.rowH(hp.rows[#hp.rows - #hp.hits + i]) then return false end
+        end
+        return hp.height == y + Hd.PAD and hp.ops[1].h == hp.height
+    end
+    Cl.state = { pins = { "d1", "d2" }, day = { quests = quests } }
+    Hd.width = function() return 300 end
+    Hd.layout(hp)
+    local pr = hp.rows[1]
+    local pinX = Hd.PAD + D.chipW(pr.tag) + 6
+    local avail = 300 - Hd.PAD - 16 - pinX
+    local n = drewLines(pr.name, avail, pinX, Hd.titleH() + 3)
+    T.check(#pr.name * 7 > avail and n >= 2 and n <= 3 and pr.more == n - 1 and hp.hits[2].y0 == hp.hits[1].y1
+        and drewOp(Hd.countText(pr)).y == Hd.titleH() + D.chipH() + 2 + pr.more * step and tipOf(pr.name) == nil
+        and heightsAgree(), "a pin name the cap cuts wraps whole; its bar and count, its unpin target and the panel follow")
+    hp.maxW = 250
+    Hd.layout(hp)
+    T.check(hp.width == 250 and hp.rows[1].more == 0 and tipOf(hp.rows[1].name) ~= nil and heightsAgree(),
+        "a cap the player dragged still cuts the name (hover shows it whole)")
+    hp.maxW = nil
+    Hd.width = function() return pinX + Hd.PAD + 16 + 2 * D.fontH() end
+    Hd.layout(hp)
+    T.check(hp.rows[1].more == 0 and tipOf(pr.name) ~= nil and heightsAgree(),
+        "a sliver beside the chip uses the full hover tip, not a stack of letters")
+    Hd.width = function() return 300 end
+    local realCore = getCore
+    getCore = function() return { getScreenWidth = function() return 1920 end, getScreenHeight = function() return 60 end } end
+    Hd.layout(hp)
+    getCore = realCore
+    T.check(hp.rows[1].more == 0 and tipOf(hp.rows[1].name) ~= nil and heightsAgree(),
+        "wrapped rows taller than the screen: cut instead (hover shows them whole)")
+    Cl.state.hordes = { cur = cur("waiting", { holdUntil = now + 252000, resume = true, wave = 3, waves = 4, left = 412 }) }
+    Hd.width = function() return 480 end
+    Hd.layout(hp)
+    local hr, hx = hp.rows[1], hp.hideHit
+    local hNameX = Hd.PAD + D.chipW(hr.tag) + 6
+    local timeOp, line2 = drewOp(hr.time), drewOp(hr.line)
+    T.check(timeOp ~= nil and timeOp.k == 4 and timeOp.x == hx.x0 - 4 and timeOp.y == Hd.titleH() + 3
+        and drewLines(hr.name, timeOp.x - timeOp.w - 8 - hNameX, hNameX, Hd.titleH() + 3) == 2
+        and line2 ~= nil and line2.y == Hd.titleH() + D.chipH() + 2 + step and hp.mapHit.y0 == line2.y - 2
+        and hp.mapHit.y1 == hp.hits[1].y0 and hp.mapHit.y1 - hp.mapHit.y0 >= 24 and heightsAgree(),
+        "held: the name wraps to 2 lines beside the countdown, which stays right by the x; line 2 and Map below it")
+    Hd.width = function() return 400 end
+    Hd.layout(hp)
+    hr = hp.rows[1]
+    timeOp, line2 = drewOp(hr.time), drewOp(hr.line)
+    local mapOp = drewOp("IGUI_MQ_UI_Map")
+    T.check(timeOp ~= nil and timeOp.k == 3 and timeOp.x == Hd.PAD and timeOp.y == Hd.titleH() + D.chipH() + 2
+        and drewOp(hr.name).y == Hd.titleH() + 3 and mapOp.y == timeOp.y and line2 ~= nil and line2.x == Hd.PAD
+        and line2.y == timeOp.y + step and line2.x + line2.w <= hp.mapHit.x0 - 6 and hr.more == 1
+        and hp.mapHit.y1 == hp.hits[1].y0 and heightsAgree(),
+        "no room for 2 lines beside it: the countdown opens line 2 with Map (the rest's layout), line 2's text goes below")
+    Cl.state.hordes = { cur = cur("waiting", { name = string.rep("Spot", 40) }) }
+    Hd.layout(hp)
+    hr = hp.rows[1]
+    local lastCut = false
+    for i = 1, hp.n do
+        local o = hp.ops[i]
+        if o.k == 3 and o.y == Hd.titleH() + 3 + 2 * step and has(o.s, "...") then lastCut = true end
+    end
+    T.check(hr.more >= 2 and lastCut and tipOf(hr.name) ~= nil and heightsAgree(),
+        "an extremely long spot: 3 lines, the last cut with the whole name as its hover text")
+    UI.Text.wrap, UI.Text.fit, UI.CAPABILITIES.textWrap, Hd.width = realWrap, realFit, nil, realWidth
+    end
     Cl.state = { pins = {}, hordes = { cur = cur("waiting") } }
     T.check(Hd.wanted(), "no pins but a horde: the panel is wanted")
     Cl.state.hordes = { cur = cur("rest", { waves = 2 }) }

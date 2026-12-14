@@ -12,6 +12,6 @@
   "UI_MinidoracatQuest_ShowChatTitles": "Show titles in chat",
   "UI_MinidoracatQuest_ShowChatTitles_tooltip": "The author's title after the name in chat lines.",
   "UI_optionscreen_binding_MinidoracatQuest": "Minidoracat Quests & Achievements",
-  "UI_optionscreen_binding_MinidoracatQuest_Toggle": "Open / close Quests & Achievements",
+  "UI_optionscreen_binding_MinidoracatQuest_Toggle": "Toggle Quests & Achievements",
   "UI_optionscreen_binding_MinidoracatQuest_Hud": "Collapse / expand the tracker panel"
 }

@@ -103,7 +103,7 @@ end
 
 local function card(b, page, x, y, w, a, m)
     local lh = D.fontH()
-    local pad, box = 10, 40
+    local pad, box = 10, m.hiddenLocked and math.max(40, D.fontH(UIFont.Medium) + 4) or 40
     local tx = x + pad + box + 10
     local tw = x + w - pad - tx
     local tierCol = m.locked and b:col("textFaint") or D.tierColor(m.tier)

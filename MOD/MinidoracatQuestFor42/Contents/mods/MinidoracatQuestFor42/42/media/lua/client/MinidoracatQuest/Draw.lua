@@ -529,13 +529,24 @@ local function canvasRender(self)
         for i = 1, #tips do
             local t = tips[i]
             if mx >= t.x and mx < t.x + t.w and my >= t.y and my < t.y + t.h then
-                local w = t.tw + 12
-                -- kept on the screen: on the tracker panel at the left edge a text wider than the panel starts left of it
-                local x = math.max(math.min(mx + 12, self.width - w), -self:getAbsoluteX())
+                local w = math.min(t.tw + 12, self.width)
+                if w < t.tw + 12 and not t.lines then
+                    t.lines = D.wrap(UI, t.text, w - 12, UIFont.Small)
+                end
+                local h = (t.lines and #t.lines or 1) * (t.th + 2) + 4
+                local x = math.min(mx + 12, self.width - w)
                 local y = t.y + t.h
-                self:drawRect(x, y, w, t.th + 6, 0.95, 0.05, 0.05, 0.05)
-                self:drawRectBorder(x, y, w, t.th + 6, 1, 0.4, 0.4, 0.4)
-                self:drawText(t.text, x + 6, y + 3, 1, 1, 1, 1, UIFont.Small)
+                if y + h > math.min(self.height, bottom) and t.y - h >= top then y = t.y - h end
+                self:drawRect(x, y, w, h, 0.95, 0.05, 0.05, 0.05)
+                self:drawRectBorder(x, y, w, h, 1, 0.4, 0.4, 0.4)
+                if t.lines then
+                    for _, line in ipairs(t.lines) do
+                        self:drawText(line, x + 6, y + 3, 1, 1, 1, 1, UIFont.Small)
+                        y = y + t.th + 2
+                    end
+                else
+                    self:drawText(t.text, x + 6, y + 3, 1, 1, 1, 1, UIFont.Small)
+                end
                 break
             end
         end

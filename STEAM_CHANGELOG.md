@@ -3,13 +3,12 @@
 
 [b]English summary[/b]
 [list]
-[*] Supports Project Zomboid 42.23.0, which is now the minimum version. Update the game first if your server or single-player game is still on 42.22.2.
-[*] Upgrading to 42.23 keeps existing Steam account bindings, the day's event log and admin settings. The admin panel shows the new folder, and an incomplete report is no longer shown as exported.
+[*] Update the game and server to Project Zomboid 42.23.0 or later before installing this version.
+[*] The upgrade preserves Steam account bindings, today's event log and admin settings; server owners with data in both folders should check the migration instructions first.
+[*] The admin panel shows the new folder and no longer marks incomplete reports as exported.
 [*] Vehicle armor that tops itself up no longer counts as a repair when the repair was refused or failed.
-[*] Long quest names and horde details now wrap in the tracker. Horde results and contract details move to a new line when space is tight.
-[*] Larger fonts have more room for your points balance, exchange amounts and results. The achievement badge and top-up button in the horde sponsorship window can now wrap.
-[*] Fixed oversized question marks on hidden achievements and overlapping labels in the admin panel.
-[*] Fixed clipped key binding labels in English, Turkish and Russian, and a donation button that was cut off in Russian at large font sizes.
+[*] Long quest names and horde details now wrap in the tracker, and larger fonts have more room for balances and exchange results.
+[*] Key binding labels in English, Turkish and Russian are no longer cut off or hidden by nearby buttons.
 [/list]
 
 [h3]• 相容性[/h3]

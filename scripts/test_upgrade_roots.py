@@ -166,6 +166,37 @@ class UpgradeRoots(unittest.TestCase):
         r, _, _ = self.plan()
         self.assertEqual(r.returncode, 0, r.stdout)
 
+    def test_relative_current_and_quiet_diagnostics(self):
+        self.put(self.old, DAY, '{"t":1,"k":"A"}\n')
+        self.put(self.new, DAY, '{"t":1,"k":"A"}\n{"t":3,"k":"C"}\n')
+        self.put(self.new, DAY + ".migrated.txt", receipt("srv", DAY, ['{"t":1,"k":"A"}']))
+        self.put(self.old, "identity.txt", A + "\n")
+        self.put(self.new, "identity.txt", A.replace("000032", "000096") + "\n")
+        r = subprocess.run([sys.executable, str(TOOL), "plan", "--legacy", str(self.old), "--current", ".",
+                            "--out", str(self.tmp / "plan")], capture_output=True, text=True, cwd=self.new)
+        doc = json.loads((self.tmp / "plan" / "plan.json").read_text(encoding="utf-8"))
+        acts = {i["name"]: i["action"] for i in doc["items"]}
+        self.assertEqual((r.returncode, acts[DAY], acts["identity.txt"]), (2, "none", "BLOCK"))
+        shown = r.stdout + r.stderr + json.dumps(doc, ensure_ascii=False)
+        self.assertNotIn("Ada", shown)                 # names and SteamIDs stay out of plan.json and the console
+        self.assertNotIn("76561198000000", shown)
+
+    def test_empty_horde_id_file(self):
+        self.put(self.old, "horde-seq-1.txt", "", 1000)    # emptied by a crash mid-rewrite: counts as 0
+        self.put(self.new, "horde-seq-1.txt", "62\n", 2000)
+        r, _, _ = self.plan()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        shutil.rmtree(self.tmp / "plan")
+        self.put(self.old, "horde-seq-1.txt", "60\n", 1000)
+        self.put(self.new, "horde-seq-1.txt", "", 2000)
+        self.blocked("went back")
+
+    def test_settings_changed_in_old_root_after_receipt(self):
+        self.put(self.new, "config.json", "{}", 1000)
+        self.put(self.new, "config.json.migrated.txt", "MinidoracatQuest/srv/config.json\t0\t0\n", 1000)
+        self.put(self.old, "config.json", '{"a":1}', 2000)
+        self.blocked("rollback writes would be ignored")
+
     def test_times_that_collapse_to_one_double(self):
         self.put(self.old, DAY, '{"t":9007199254740992,"k":"A"}\n')
         self.put(self.new, DAY, '{"t":9007199254740993,"k":"C"}\n')

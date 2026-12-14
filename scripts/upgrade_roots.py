@@ -9,16 +9,18 @@ mod_storage 根：追加檔（identity.txt、events-*.json）只剩升級後的�
 整檔（config.json、marks.json、horde-seq-*.txt）是升級後的新內容。新版遇到
 兩根同名、沒有收據的檔一律拒用，所以要先停服、用本工具合併。
 
-用法（伺服器停著、兩根都已備份）：
+用法（伺服器停著、兩根都已備份；用擁有現根檔案的帳號執行）：
     uv run scripts/upgrade_roots.py plan --legacy <Zomboid/Lua/MinidoracatQuest/<伺服器名>>
         --current <Zomboid/mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器名>> --out <新目錄>
     uv run scripts/upgrade_roots.py apply --plan <out>/plan.json --backup <新目錄>
 
 plan 只讀兩根、只寫 --out（plan.json 與 files/ 下的合併結果，含私密綁定，別外流）。
 退出碼：0＝全部可自動處理，2＝有 BLOCK（看 plan.json 的 reason，人工處理後重跑 plan）。
-apply 先照兩根現況重算一次，和 plan.json 逐項一致才動手；不刪任何檔：
-    現根被改寫的檔先複製到 <backup>/current/，舊根同名檔搬到 <backup>/legacy/，每一步記在 <backup>/apply-log.txt。
-中途失敗時照 apply-log.txt 把 <backup>/current/ 的檔放回現根、<backup>/legacy/ 的檔放回舊根，再重跑 plan。
+apply 先照兩根現況重算一次，和 plan.json 逐項一致才動手。舊根一個位元組都不動（留作凍結備份，
+和新版自己轉存時一樣）；現根被改寫的檔先複製到 <backup>/current/，再換成合併檔，最後寫新版認得的
+收據 <檔名>.migrated.txt（收據最後寫：中途停下時沒有收據，新版照樣拒用那個檔）。每一步動手前先記在
+<backup>/apply-log.txt。中途失敗的還原：log 裡每個 "replace current/<檔名>" 把 <backup>/current/<檔名>
+放回現根，每個 "receipt current/<檔名>.migrated.txt" 把那個收據刪掉，再重跑 plan。
 config.json 的內容（數值範圍）由新版開服時檢查，結果看 status.json 與 console。
 """
 import argparse
@@ -50,28 +52,44 @@ def units(s: str) -> int:
     return len(s.encode("utf-16-le")) // 2   # Kahlua strings are Java strings: # counts UTF-16 units
 
 
+def number(text: str) -> float:
+    """Every JSON number becomes a Kahlua double; Util.decode refuses one that is not finite."""
+    v = float(text)
+    if not math.isfinite(v):
+        raise ValueError("number out of range")
+    return v
+
+
 def no_constant(name):
     raise ValueError(name)
 
 
-def depth(v, d=1) -> int:
-    if isinstance(v, dict):
-        return max([d] + [depth(x, d + 1) for x in v.values()])
-    if isinstance(v, list):
-        return max([d] + [depth(x, d + 1) for x in v])
-    return d
+def check_value(v, d=1):
+    """Util.decode: nesting at most 16; D.str refuses a \\uD800-\\uDBFF escape without its low half."""
+    if d > LIMIT["depth"]:
+        raise ValueError("too deeply nested")
+    if isinstance(v, str):
+        if re.search("[\ud800-\udbff]", v):
+            raise ValueError("unpaired surrogate")
+    elif isinstance(v, dict):
+        for k, x in v.items():
+            check_value(k, d)
+            check_value(x, d + 1)
+    elif isinstance(v, list):
+        for x in v:
+            check_value(x, d + 1)
 
 
 def decode(text: str):
-    """Util.decode: no NaN/Infinity, nesting at most 16."""
-    v = json.loads(text, parse_constant=no_constant)
-    if depth(v) > LIMIT["depth"]:
-        raise ValueError("too deeply nested")
+    if re.search("[\x7f-\x9f]", text):   # Lua's %c in D.str: a raw control character ends the string
+        raise ValueError("raw control character")
+    v = json.loads(text, parse_constant=no_constant, parse_int=number, parse_float=number)
+    check_value(v)
     return v
 
 
 def finite(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    return isinstance(v, float) and math.isfinite(v)
 
 
 def rows(data: bytes, where: str, bom_ok: bool = False) -> list[str]:
@@ -98,8 +116,38 @@ def joined(old: bytes, new: bytes) -> bytes:
     return old + new
 
 
-def journal(kind: str, name: str, old: bytes, new: bytes, check, stamp):
+def identity_check():
+    seen = {}
+
+    def check(line, where):
+        m = IDENTITY.fullmatch(line)
+        if not m or units(m[1]) > LIMIT["name"] or re.search(r"[\x00-\x1f\x7f-\x9f]", m[1]) \
+                or len(m[2]) > 19 or int(m[2]) <= 0 or len(m[4]) > 300:
+            raise Block(f"{where}: malformed identity row")
+        sid = float(int(m[2]))   # the server keeps SteamIDs as doubles
+        if seen.setdefault(m[1], sid) != sid:
+            raise Block(f"{where}: a name bound to two SteamIDs")
+        return number(m[4])
+    return check
+
+
+def event_check(line, where):
+    try:
+        e = decode(line)
+    except (ValueError, RecursionError):
+        raise Block(f"{where}: malformed event row")
+    if not isinstance(e, dict) or not finite(e.get("t")) or not isinstance(e.get("k"), str) or not e["k"]:
+        raise Block(f"{where}: malformed event row")
+    return e["t"]
+
+
+def checker(name):
+    return (identity_check(), "identity") if name == "identity.txt" else (event_check, "events")
+
+
+def journal(name: str, old: bytes, new: bytes, stamp):
     """Both halves valid and non-empty, every new row strictly later than every old row, merged count in limit."""
+    check, kind = checker(name)
     halves = []
     for root, data in (("legacy", old), ("current", new)):
         r = rows(data, f"{root} {name}")
@@ -118,46 +166,24 @@ def journal(kind: str, name: str, old: bytes, new: bytes, check, stamp):
     if sum(map(len, halves)) > LIMIT[kind]:
         raise Block(f"{name}: merged file would have more than {LIMIT[kind]} rows, which the mod refuses")
     stamp.update(rows=[len(h) for h in halves])
-    return joined(old, new)
+    return joined(old, new), halves[0]
 
 
-def identity_check():
-    seen = {}
-
-    def check(line, where):
-        m = IDENTITY.fullmatch(line)
-        if not m or units(m[1]) > LIMIT["name"] or re.search(r"[\x00-\x1f\x7f-\x9f]", m[1]) \
-                or len(m[2]) > 19 or int(m[2]) <= 0 or not math.isfinite(float(m[4])):
-            raise Block(f"{where}: malformed identity row")
-        sid = float(int(m[2]))   # the server keeps SteamIDs as doubles
-        if seen.setdefault(m[1], sid) != sid:
-            raise Block(f"{where}: a name bound to two SteamIDs")
-        return float(m[4])
-    return check
+def seq(data: bytes, where: str) -> int:
+    r = rows(data, where)
+    if not r:
+        return 0   # emptied by a crash mid-rewrite: Hordes.seqFile counts it as 0
+    if len(r) != 1 or not re.fullmatch(r"[0-9]{1,10}", r[0], re.ASCII) or not 1 <= int(r[0]) < SEQ_MAX:
+        raise Block(f"{where}: not a horde id the mod can use")
+    return int(r[0])
 
 
-def event_check(line, where):
-    try:
-        e = decode(line)
-    except ValueError:
-        raise Block(f"{where}: malformed event row")
-    if not isinstance(e, dict) or not finite(e.get("t")) or not isinstance(e.get("k"), str) or not e["k"]:
-        raise Block(f"{where}: malformed event row")
-    return e["t"]
-
-
-def whole(name: str, old: bytes, new: bytes, old_mtime: float, new_mtime: float):
-    """Keep the new root's file when it is one the mod reads back and it is the later one."""
+def whole_ok(name: str, data: bytes, where: str):
+    """The current file as Config / Hordes would read it back."""
     if SEQ.fullmatch(name):
-        o, n = (seq(d, f"{r} {name}") for r, d in (("legacy", old), ("current", new)))
-        if n < o:
-            raise Block(f"{name}: horde id went back in the new root")
-        return
-    if old != new and old_mtime > new_mtime:
-        raise Block(f"{name}: old root was changed after the new one (hand edit or a 42.22 run); pick one by hand")
-    where = f"current {name}"
-    r = rows(new, where, bom_ok=name == "config.json")
-    if len(new) > LIMIT["bytes"]:
+        return seq(data, where)
+    r = rows(data, where, bom_ok=name == "config.json")
+    if len(data) > LIMIT["bytes"]:
         raise Block(f"{where}: larger than {LIMIT['bytes']} bytes")
     try:
         if name == "config.json":
@@ -172,42 +198,55 @@ def whole(name: str, old: bytes, new: bytes, old_mtime: float, new_mtime: float)
                     or not all(finite(m.get(k)) for k in ("at", "x", "y", "z")) or m["u"] in users:
                 raise ValueError("bad mark")
             users.add(m["u"])
-    except ValueError:
+    except (ValueError, RecursionError):
         raise Block(f"{where}: the mod would not read it")
 
 
-def seq(data: bytes, where: str) -> int:
-    r = rows(data, where)
-    if not r:
-        return 0   # emptied by a crash mid-rewrite: Hordes.seqFile counts it as 0
-    if len(r) != 1 or not re.fullmatch(r"[0-9]+", r[0], re.ASCII) or not 1 <= int(r[0]) < SEQ_MAX:
-        raise Block(f"{where}: not a horde id the mod can use")
-    return int(r[0])
+def whole(name: str, old: bytes, new: bytes, old_mtime: float, new_mtime: float):
+    """Keep the new root's file when it is one the mod reads back and it is the later one."""
+    if old != new and old_mtime > new_mtime:
+        raise Block(f"{name}: old root was changed after the new one (hand edit or a 42.22 run); pick one by hand")
+    n = whole_ok(name, new, f"current {name}")
+    if SEQ.fullmatch(name) and n < seq(old, f"legacy {name}"):
+        raise Block(f"{name}: horde id went back in the new root")
 
 
-def receipt_ok(current: Path, name: str, receipt: bytes, new: bytes | None, legacy: bytes | None) -> str:
-    """Store.lua source/readPrivate: one line '<path>\\t<n>\\t<hash>' over the first n adopted rows."""
-    where = f"current {name}{RECEIPT}"
-    if new is None:
-        raise Block(f"{where} has no {name} next to it: the mod refuses the file")
-    r = rows(receipt, where)
-    m = re.fullmatch(r"(.*)\t([0-9]+)\t[0-9]+", r[0], re.ASCII) if len(r) == 1 else None
-    is_journal = name == "identity.txt" or EVENTS.fullmatch(name)
-    lines = rows(new, f"current {name}", bom_ok=name == "config.json")
-    n = int(m[2]) if m else -1
-    if not m or n > len(lines) or (n > 0) != bool(is_journal):
-        raise Block(f"{where} does not match: the mod refuses the file")
+def receipt_text(current: Path, name: str, lines: list[str]) -> str:
+    """Store.lua receipt: path, row count, fold of Util.hash over the rows (Kahlua's string.byte gives UTF-16 units)."""
     h = 0
-    for line in lines[:n]:   # Util.hash per line; Kahlua's string.byte gives UTF-16 units
+    for line in lines:
         u16, lh = line.encode("utf-16-le"), 0
         for i in range(0, len(u16), 2):
             lh = (lh * 31 + int.from_bytes(u16[i:i + 2], "little")) % 4294967296
         h = (h * 31 + lh) % 4294967296
-    if r[0] != f"MinidoracatQuest/{current.name}/{name}\t{n}\t{h}":
+    return f"MinidoracatQuest/{current.name}/{name}\t{len(lines)}\t{h}"
+
+
+def is_journal(name: str) -> bool:
+    return name == "identity.txt" or bool(EVENTS.fullmatch(name))
+
+
+def receipt_ok(current: Path, name: str, receipt: bytes, new: bytes | None, legacy: bytes | None):
+    """Store.lua source/readPrivate: one line '<path>\\t<n>\\t<hash>' over the first n rows; the whole file must still load."""
+    where = f"current {name}{RECEIPT}"
+    if new is None:
+        raise Block(f"{where} has no {name} next to it: the mod refuses the file")
+    r = rows(receipt, where)
+    m = re.fullmatch(r".*\t([0-9]{1,10})\t[0-9]{1,10}", r[0], re.ASCII) if len(r) == 1 else None
+    lines = rows(new, f"current {name}", bom_ok=name == "config.json")
+    n = int(m[1]) if m else -1
+    if not m or n > len(lines) or (n > 0) != is_journal(name) or r[0] != receipt_text(current, name, lines[:n]):
         raise Block(f"{where} does not match: the mod refuses the file")
-    if legacy is not None and is_journal and rows(legacy, f"legacy {name}") != lines[:n]:
-        raise Block(f"legacy {name} changed after the new version adopted it (rollback rows would be ignored)")
-    return "none"
+    if is_journal(name):
+        check, kind = checker(name)
+        if len(lines) > LIMIT[kind]:
+            raise Block(f"current {name}: more than {LIMIT[kind]} rows, which the mod refuses")
+        for i, line in enumerate(lines, 1):
+            check(line, f"current {name} line {i}")
+        if legacy is not None and rows(legacy, f"legacy {name}") != lines[:n]:
+            raise Block(f"legacy {name} changed after the new version adopted it (rollback rows would be ignored)")
+    elif not OUTPUTS.fullmatch(name):
+        whole_ok(name, new, f"current {name}")
 
 
 def check_roots(legacy: Path, current: Path, *outs: Path):
@@ -226,18 +265,18 @@ def check_roots(legacy: Path, current: Path, *outs: Path):
 
 
 def analyse(legacy: Path, current: Path):
-    """[(item, merged bytes or None)] for every file in the new root; raises nothing, BLOCKs go into the items."""
+    """[(item, merged bytes or None, receipt text or None)] for every file in the new root; BLOCKs go into the items."""
     out = []
     names = sorted(p.name for p in current.iterdir())
     data_names = [n for n in names if not n.endswith(RECEIPT)]
     orphans = [n[: -len(RECEIPT)] for n in names if n.endswith(RECEIPT) and n[: -len(RECEIPT)] not in names]
     for name in data_names + orphans:
         old, new, rec = legacy / name, current / name, current / (name + RECEIPT)
-        item, merged = {"name": name}, None
+        item, merged, stamp = {"name": name}, None, None
         try:
             for p in (old, new, rec):
                 if p.is_symlink() or (p.exists() and not p.is_file()):
-                    raise Block(f"{p} is a link or not a regular file")
+                    raise Block(f"{p.name} is a link or not a regular file")
             nb = new.read_bytes() if new.exists() else None
             ob = old.read_bytes() if old.exists() else None
             item["new_sha256"] = None if nb is None else hashlib.sha256(nb).hexdigest()
@@ -246,39 +285,39 @@ def analyse(legacy: Path, current: Path):
             if rec.exists():
                 rb = rec.read_bytes()
                 item["receipt_sha256"] = hashlib.sha256(rb).hexdigest()
-                item["action"] = receipt_ok(current, name, rb, nb, ob)
-                if ob is not None and not (name == "identity.txt" or EVENTS.fullmatch(name)) \
-                        and old.stat().st_mtime > rec.stat().st_mtime:
+                receipt_ok(current, name, rb, nb, ob)
+                if ob is not None and not is_journal(name) and old.stat().st_mtime > rec.stat().st_mtime:
                     raise Block(f"legacy {name} changed after the new version adopted it (rollback writes would be ignored)")
+                item["action"] = "none"
             elif ob is None or OUTPUTS.fullmatch(name):
                 item["action"] = "none"   # only in the new root, or written by the mod and never read back
-            elif name == "identity.txt":
-                merged = journal("identity", name, ob, nb, identity_check(), item)
-            elif EVENTS.fullmatch(name):
-                merged = journal("events", name, ob, nb, event_check, item)
+            elif is_journal(name):
+                merged, old_rows = journal(name, ob, nb, item)
+                item["action"], item["merged_sha256"] = "merge", hashlib.sha256(merged).hexdigest()
+                stamp = receipt_text(current, name, old_rows)
             elif name in ("config.json", "marks.json") or SEQ.fullmatch(name):
                 whole(name, ob, nb, old.stat().st_mtime, new.stat().st_mtime)
-                item["action"] = "keep-new"
+                item["action"], stamp = "keep-new", receipt_text(current, name, [])
             else:
                 raise Block(f"{name}: unknown file in both roots")
-            if merged is not None:
-                item["action"], item["merged_sha256"] = "merge", hashlib.sha256(merged).hexdigest()
-        except Block as e:
-            item["action"], item["reason"] = "BLOCK", str(e)
-            merged = None
-        out.append((item, merged))
+        except (Block, ValueError, OverflowError, RecursionError) as e:
+            item["action"] = "BLOCK"
+            item["reason"] = str(e) if isinstance(e, Block) else f"{name}: a value the mod cannot read ({type(e).__name__})"
+            merged = stamp = None
+        out.append((item, merged, stamp))
     return out
 
 
 def plan(args) -> int:
     legacy, current, out = Path(args.legacy), Path(args.current), Path(args.out)
     check_roots(legacy, current, out)
+    legacy, current = legacy.resolve(), current.resolve()   # receipts name the server folder: "--current ." must work
     (out / "files").mkdir(parents=True, exist_ok=True)
     result = analyse(legacy, current)
-    for item, merged in result:
+    for item, merged, _ in result:
         if merged is not None:
             (out / "files" / item["name"]).write_bytes(merged)   # for review only; apply recomputes
-    items = [i for i, _ in result]
+    items = [i for i, _, _ in result]
     blocked = sum(i["action"] == "BLOCK" for i in items)
     doc = {"legacy": str(legacy.resolve()), "current": str(current.resolve()), "blocked": blocked, "items": items}
     (out / "plan.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -289,6 +328,24 @@ def plan(args) -> int:
     return 2 if blocked else 0
 
 
+def put(path: Path, data: bytes, like: Path):
+    """Write next to the target, then swap it in: an exclusive temp file, the target's permission bits, fsync, read back."""
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".upgrade", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        shutil.copymode(like, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    if path.read_bytes() != data:
+        raise OSError(f"{path} reads back different bytes")
+
+
 def apply(args) -> int:
     doc = json.loads(Path(args.plan).read_text(encoding="utf-8"))
     legacy, current, backup = Path(doc["legacy"]), Path(doc["current"]), Path(args.backup)
@@ -297,41 +354,33 @@ def apply(args) -> int:
         sys.exit("plan has BLOCK items; resolve them and run plan again")
     # the server must be stopped: recompute from the roots, and it must be exactly what plan saw
     result = analyse(legacy, current)
-    if [i for i, _ in result] != doc["items"]:
+    if [i for i, _, _ in result] != doc["items"]:
         sys.exit("the roots changed since plan; stop the server and plan again")
+    todo = [(i, m, s) for i, m, s in result if i["action"] != "none"]
+    if hasattr(os, "geteuid"):   # POSIX: a file replaced by another account would end up owned by it
+        for p in [current] + [current / i["name"] for i, _, _ in todo]:
+            if p.stat().st_uid != os.geteuid():
+                sys.exit(f"{p} belongs to another account: run apply as that account")
     (backup / "current").mkdir(parents=True)
-    (backup / "legacy").mkdir()
-    log = (backup / "apply-log.txt").open("a", encoding="utf-8")
+    with (backup / "apply-log.txt").open("a", encoding="utf-8") as log:
+        def step(text):
+            log.write(text + "\n")
+            log.flush()
+            os.fsync(log.fileno())
 
-    def step(text):
-        log.write(text + "\n")
-        log.flush()
-        os.fsync(log.fileno())
-
-    for item, merged in result:
-        name = item["name"]
-        if item["action"] == "none":
-            continue
-        if merged is not None:
-            shutil.copy2(current / name, backup / "current" / name)
-            step(f"copied current/{name} -> backup/current/{name}")
-            fd, tmp = tempfile.mkstemp(prefix=f".{name}.", suffix=".upgrade", dir=current)
-            try:
-                with os.fdopen(fd, "wb") as f:
-                    f.write(merged)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp, current / name)
-            except BaseException:
-                os.unlink(tmp)
-                raise
-            step(f"replaced current/{name} with the merged file")
-        shutil.move(str(legacy / name), str(backup / "legacy" / name))
-        step(f"moved legacy/{name} -> backup/legacy/{name}")
-        print(f"{item['action']:9} {name}")
-    step("done")
-    log.close()
-    print(f"done; old copies in {backup}")
+        for item, merged, stamp in todo:
+            name, target = item["name"], current / item["name"]
+            if merged is not None:
+                original = target.read_bytes()
+                step(f"backup current/{name} sha256={item['new_sha256']}")
+                put(backup / "current" / name, original, target)
+                step(f"replace current/{name} sha256={item['merged_sha256']}")
+                put(target, merged, target)
+            step(f"receipt current/{name}{RECEIPT}")
+            put(current / (name + RECEIPT), (stamp + "\n").encode("utf-8"), target)   # last: without it the mod still refuses
+            print(f"{item['action']:9} {name}")
+        step("done")
+    print(f"done; the old root is unchanged, replaced files are in {backup / 'current'}")
     return 0
 
 

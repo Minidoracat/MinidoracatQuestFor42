@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -41,7 +42,8 @@ class UpgradeRoots(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.old, self.new = self.tmp / "Lua" / "srv", self.tmp / "mod_storage" / "srv"
+        self.old = self.tmp / "Lua" / "MinidoracatQuest" / "srv"
+        self.new = self.tmp / "mod_storage" / "minidoracatquestfor42" / "MinidoracatQuest" / "srv"
         self.old.mkdir(parents=True); self.new.mkdir(parents=True)
 
     def put(self, root, name, text, mtime=None):
@@ -154,7 +156,8 @@ class UpgradeRoots(unittest.TestCase):
 
     def test_json_the_lua_decoder_refuses(self):
         for bad in ('{"t":3,"k":"C","x":1e400}', '{"t":3,"k":"C","x":' + "9" * 400 + "}", '{"t":3,"k":"C","u":"\\uD800"}',
-                    '{"t":3,"k":"C","u":"a\x7fb"}', "{\"t\":3,\"k\":\"C\",\"d\":" + "[" * 20 + "]" * 20 + "}", '{"t":' + "9" * 5000 + ',"k":"C"}'):
+                    '{"t":3,"k":"C","u":"a\x7fb"}', "{\"t\":3,\"k\":\"C\",\"d\":" + "[" * 20 + "]" * 20 + "}", '{"t":' + "9" * 5000 + ',"k":"C"}',
+                    '{"t":3,"k":"C","x":"\\uD800","x":0}', '{"t":3,"k":"C","x":' + "[" * 20 + "]" * 20 + ',"x":0}'):
             with self.subTest(bad=bad[:30]):
                 self.put(self.old, DAY, '{"t":1,"k":"A"}\n')
                 self.put(self.new, DAY, bad + "\n")
@@ -165,6 +168,27 @@ class UpgradeRoots(unittest.TestCase):
         self.put(self.new, DAY, '{"t":3,"k":"C","u":"\\uD83D\\uDE00\\u00e9"}\n')   # a valid pair and a plain escape
         r, _, _ = self.plan()
         self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_old_settings_dated_in_the_future(self):
+        far = time.time() + 86400
+        self.put(self.old, "config.json", '{"a":1}', far)
+        self.put(self.new, "config.json", "{}", far + 10)
+        self.blocked("future")
+        shutil.rmtree(self.tmp / "plan")
+        self.put(self.old, "config.json", "{}", far)        # same bytes: nothing to roll back, no BLOCK on either path
+        r, _, _ = self.plan()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        shutil.rmtree(self.tmp / "plan")
+        self.put(self.new, "config.json.migrated.txt", "MinidoracatQuest/srv/config.json\t0\t0\n", 1000)
+        r, _, _ = self.plan()
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_marks_with_escaped_names(self):
+        mark = '{"u":%s,"key":"k","at":1,"x":1,"y":1,"z":0}'
+        self.put(self.old, "marks.json", "[]", 500)
+        self.put(self.new, "marks.json", "[" + mark % '"\\u00e9"' + "," + mark % '"\u00c3\u00a9"' + "]", 1000)
+        self.put(self.new, "marks.json.migrated.txt", "MinidoracatQuest/srv/marks.json\t0\t0\n", 1000)
+        self.blocked("would not read")   # Lua reads both names as the same two chars
 
     def test_relative_current_and_quiet_diagnostics(self):
         self.put(self.old, DAY, '{"t":1,"k":"A"}\n')
@@ -236,7 +260,7 @@ class UpgradeRoots(unittest.TestCase):
         self.blocked("more than 200000 rows")
 
     def test_already_merged(self):
-        # apply replaced the new file, then stopped before moving the old one away
+        # apply replaced the new file, then stopped before writing the receipt
         self.put(self.old, DAY, '{"t":1,"k":"A"}\n')
         self.put(self.new, DAY, '{"t":1,"k":"A"}\n{"t":3,"k":"C"}\n')
         self.blocked("already merged")
@@ -269,6 +293,13 @@ class UpgradeRoots(unittest.TestCase):
         self.put(self.old, DAY, lines[0] + '\n{"t":2,"k":"R"}\n')
         self.blocked("rollback")
 
+    def test_receipt_written_by_the_game(self):
+        # copied out of qst-upg-1215b (PZ 42.23.0, Kahlua): the mod adopted this one-row day and wrote this receipt
+        row = '{"t":1797258226021,"k":"seedZh","n":"老玩家的紀錄"}'
+        game = "MinidoracatQuest/servertest_mdadparts/events-20991231.json\t1\t2178216336"
+        self.assertEqual(upgrade_roots.receipt_text(Path("servertest_mdadparts"), "events-20991231.json", [row]), game)
+        self.assertNotEqual(upgrade_roots.receipt_text(Path("servertest_mdadparts"), "events-20991231.json", [row + " "]), game)
+
     def test_bad_or_orphan_receipt(self):
         self.put(self.new, "identity.txt.migrated.txt", receipt("srv", "identity.txt", [A]))
         self.blocked("has no identity.txt")
@@ -280,7 +311,11 @@ class UpgradeRoots(unittest.TestCase):
     def test_bad_roots(self):
         self.interleaved()
         before = self.snapshot()
-        for legacy, current in ((self.new, self.new), (self.tmp / "missing", self.new)):
+        other = self.tmp / "Lua" / "MinidoracatQuest" / "other"   # another server's old root
+        other.mkdir()
+        shutil.copytree(self.old, self.tmp / "elsewhere" / "Lua" / "MinidoracatQuest" / "srv")
+        for legacy, current in ((self.new, self.new), (self.tmp / "missing", self.new), (other, self.new),
+                                (self.tmp / "elsewhere" / "Lua" / "MinidoracatQuest" / "srv", self.new), (self.tmp / "Lua", self.new)):
             r = run("plan", "--legacy", legacy, "--current", current, "--out", self.tmp / "p")
             self.assertNotEqual(r.returncode, 0)
             self.assertNotIn(r.returncode, (0, 2))

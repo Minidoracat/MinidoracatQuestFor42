@@ -32,6 +32,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 OUTPUTS = re.compile(r"(defaults\.json|status\.json|report-[0-9]{4}-[0-9]{2}-[0-9]{2}\.json)", re.ASCII)
@@ -40,7 +41,8 @@ SEQ = re.compile(r"horde-seq-[12]\.txt", re.ASCII)
 IDENTITY = re.compile(r"1\tbind\t([^\t]+)\t([0-9]+)\t([^\t]+)\t([0-9]+)", re.ASCII)   # Identity.lua applyLine
 RECEIPT = ".migrated.txt"
 # Identity.lua I.load, EventLog.lua flush, Config.lua fileRead, Hordes.lua marks, Contract.lua LIMIT
-LIMIT = {"identity": 200000, "events": 1000000, "config_lines": 100000, "bytes": 1000000, "depth": 16, "name": 64}
+LIMIT = {"identity": 200000, "events": 1000000, "config_lines": 100000, "bytes": 1000000, "depth": 16, "name": 64,
+         "journal_bytes": 2147483647}   # Store.tail refuses a journal of this size
 SEQ_MAX = 4294967295   # Hordes.plan refuses ids from here on
 
 
@@ -64,6 +66,14 @@ def no_constant(name):
     raise ValueError(name)
 
 
+def no_duplicates(pairs):
+    """Lua checks every value of a repeated key before the last one wins; refusing repeats keeps that strictness simple."""
+    keys = [k for k, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise ValueError("repeated key")
+    return dict(pairs)
+
+
 def check_value(v, d=1):
     """Util.decode: nesting at most 16; D.str refuses a \\uD800-\\uDBFF escape without its low half."""
     if d > LIMIT["depth"]:
@@ -81,9 +91,10 @@ def check_value(v, d=1):
 
 
 def decode(text: str):
-    if re.search("[\x7f-\x9f]", text):   # Lua's %c in D.str: a raw control character ends the string
+    # Lua's %c in D.str refuses a raw U+007F; U+0080-U+009F are refused here too, as a stricter offline rule
+    if re.search("[\x7f-\x9f]", text):
         raise ValueError("raw control character")
-    v = json.loads(text, parse_constant=no_constant, parse_int=number, parse_float=number)
+    v = json.loads(text, parse_constant=no_constant, parse_int=number, parse_float=number, object_pairs_hook=no_duplicates)
     check_value(v)
     return v
 
@@ -165,8 +176,11 @@ def journal(name: str, old: bytes, new: bytes, stamp):
                             "writers overlapped, or an earlier apply already merged it")
     if sum(map(len, halves)) > LIMIT[kind]:
         raise Block(f"{name}: merged file would have more than {LIMIT[kind]} rows, which the mod refuses")
+    merged = joined(old, new)
+    if len(merged) >= LIMIT["journal_bytes"]:
+        raise Block(f"{name}: merged file would be too large for the mod to append to")
     stamp.update(rows=[len(h) for h in halves])
-    return joined(old, new), halves[0]
+    return merged, halves[0]
 
 
 def seq(data: bytes, where: str) -> int:
@@ -192,6 +206,9 @@ def whole_ok(name: str, data: bytes, where: str):
             return
         if len(r) != 1 or not re.match(r"[ \t]*\[", r[0]):   # Hordes.lua marks: one line holding an array
             raise ValueError("not a one-line array")
+        # D.str turns a \u escape above U+007F into its UTF-8 bytes, one char each: names would not compare as here
+        if re.search(r"\\u(?!00[0-7][0-9a-fA-F])", r[0]):
+            raise ValueError("escaped non-ASCII text")
         users = set()
         for m in decode(r[0]):
             if not isinstance(m, dict) or not isinstance(m.get("u"), str) or not isinstance(m.get("key"), str) \
@@ -206,6 +223,8 @@ def whole(name: str, old: bytes, new: bytes, old_mtime: float, new_mtime: float)
     """Keep the new root's file when it is one the mod reads back and it is the later one."""
     if old != new and old_mtime > new_mtime:
         raise Block(f"{name}: old root was changed after the new one (hand edit or a 42.22 run); pick one by hand")
+    if old != new and old_mtime > time.time():   # the receipt apply writes now would look older than the old file
+        raise Block(f"{name}: old root's file is dated in the future (clock); pick one by hand")
     n = whole_ok(name, new, f"current {name}")
     if SEQ.fullmatch(name) and n < seq(old, f"legacy {name}"):
         raise Block(f"{name}: horde id went back in the new root")
@@ -239,8 +258,8 @@ def receipt_ok(current: Path, name: str, receipt: bytes, new: bytes | None, lega
         raise Block(f"{where} does not match: the mod refuses the file")
     if is_journal(name):
         check, kind = checker(name)
-        if len(lines) > LIMIT[kind]:
-            raise Block(f"current {name}: more than {LIMIT[kind]} rows, which the mod refuses")
+        if len(lines) > LIMIT[kind] or len(new) >= LIMIT["journal_bytes"]:
+            raise Block(f"current {name}: more rows or bytes than the mod reads")
         for i, line in enumerate(lines, 1):
             check(line, f"current {name} line {i}")
         if legacy is not None and rows(legacy, f"legacy {name}") != lines[:n]:
@@ -255,6 +274,15 @@ def check_roots(legacy: Path, current: Path, *outs: Path):
             sys.exit(f"{p} is not a directory")
     if legacy.resolve() == current.resolve() or legacy.samefile(current):
         sys.exit("--legacy and --current are the same directory")
+    # both roots of ONE server in ONE Zomboid folder: a receipt vouches for the legacy rows, so they must be its own
+    lo, cu = legacy.resolve(), current.resolve()
+    names = lambda p, n: [os.path.normcase(x.name) for x in list(p.parents)[:n]]   # noqa: E731
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", cu.name) or os.path.normcase(lo.name) != os.path.normcase(cu.name) \
+            or names(lo, 2) != [os.path.normcase(x) for x in ("MinidoracatQuest", "Lua")] \
+            or names(cu, 3) != [os.path.normcase(x) for x in ("MinidoracatQuest", "minidoracatquestfor42", "mod_storage")] \
+            or not lo.parents[2].samefile(cu.parents[3]):
+        sys.exit("--legacy and --current must be <Zomboid>/Lua/MinidoracatQuest/<server> and "
+                 "<Zomboid>/mod_storage/minidoracatquestfor42/MinidoracatQuest/<server> of the same server")
     for o in outs:
         r = o.resolve()
         for p in (legacy.resolve(), current.resolve()):
@@ -286,7 +314,7 @@ def analyse(legacy: Path, current: Path):
                 rb = rec.read_bytes()
                 item["receipt_sha256"] = hashlib.sha256(rb).hexdigest()
                 receipt_ok(current, name, rb, nb, ob)
-                if ob is not None and not is_journal(name) and old.stat().st_mtime > rec.stat().st_mtime:
+                if ob is not None and ob != nb and not is_journal(name) and old.stat().st_mtime > rec.stat().st_mtime:
                     raise Block(f"legacy {name} changed after the new version adopted it (rollback writes would be ignored)")
                 item["action"] = "none"
             elif ob is None or OUTPUTS.fullmatch(name):
@@ -337,6 +365,8 @@ def put(path: Path, data: bytes, like: Path):
             f.flush()
             os.fsync(f.fileno())
         shutil.copymode(like, tmp)
+        if hasattr(os, "chown"):   # POSIX: keep the group too, or the mode bits would open the file to another group
+            os.chown(tmp, -1, like.stat().st_gid)
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):
@@ -350,6 +380,7 @@ def apply(args) -> int:
     doc = json.loads(Path(args.plan).read_text(encoding="utf-8"))
     legacy, current, backup = Path(doc["legacy"]), Path(doc["current"]), Path(args.backup)
     check_roots(legacy, current, backup)
+    legacy, current = legacy.resolve(), current.resolve()
     if doc.get("blocked") or any(i.get("action") not in ("none", "merge", "keep-new") for i in doc["items"]):
         sys.exit("plan has BLOCK items; resolve them and run plan again")
     # the server must be stopped: recompute from the roots, and it must be exactly what plan saw

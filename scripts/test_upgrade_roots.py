@@ -10,8 +10,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TOOL = Path(__file__).with_name("upgrade_roots.py")
+sys.path.insert(0, str(TOOL.parent))
+import upgrade_roots  # noqa: E402
 A = "1\tbind\tAda\t76561198000000032\tLOGIN\t100"
 B = "1\tbind\tBo\t76561198000000096\tNEWGAME\t200"
 C = "1\tbind\tCyd\t76561198000000160\tNEWGAME\t300"
@@ -83,25 +86,57 @@ class UpgradeRoots(unittest.TestCase):
         self.assertEqual(acts["horde-seq-2.txt"], "none")
         self.assertEqual(acts["status.json"], "none")
         before = (self.new / "identity.txt").read_bytes()
+        legacy_before = self.snapshot("Lua")
         r = run("apply", "--plan", out / "plan.json", "--backup", self.tmp / "backup")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual((self.new / "identity.txt").read_bytes(), f"{A}\r\n{B}\r\n{C}\n".encode())
         self.assertEqual((self.new / DAY).read_bytes(), b'{"t":1,"k":"A"}\n{"t":2,"k":"B"}\n{"t":3,"k":"C"}\n')
         self.assertEqual((self.tmp / "backup" / "current" / "identity.txt").read_bytes(), before)
-        for name in ("identity.txt", DAY, "config.json", "marks.json", "horde-seq-1.txt"):
-            self.assertFalse((self.old / name).exists(), name)
-            self.assertTrue((self.tmp / "backup" / "legacy" / name).exists(), name)
+        self.assertEqual(self.snapshot("Lua"), legacy_before)   # the old root stays as a frozen copy
+        # receipts in the mod's own format: the merged journal's first rows are the old root's rows
+        self.assertEqual((self.new / "identity.txt.migrated.txt").read_text(encoding="utf-8"), receipt("srv", "identity.txt", [A, B]))
+        self.assertEqual((self.new / (DAY + ".migrated.txt")).read_text(encoding="utf-8"),
+                         receipt("srv", DAY, ['{"t":1,"k":"A"}', '{"t":2,"k":"B"}']))
+        for name in ("config.json", "marks.json", "horde-seq-1.txt"):
+            self.assertEqual((self.new / (name + ".migrated.txt")).read_text(encoding="utf-8"), f"MinidoracatQuest/srv/{name}\t0\t0\n")
+        self.assertFalse((self.new / "horde-seq-2.txt.migrated.txt").exists())
         self.assertEqual([p.name for p in self.new.iterdir() if p.name.startswith(".")], [])   # no temp left
-        # a second plan on the result has nothing left to merge
+        # a second plan on the result has nothing left to do, and checks every receipt like the mod does
         out2 = self.tmp / "plan2"
         r = run("plan", "--legacy", self.old, "--current", self.new, "--out", out2)
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertTrue((self.old / "status.json").exists())          # never read back, left alone
-        self.assertTrue((self.old / "events-20261213.json").exists())  # old-only days adopt on their own
+        doc2 = json.loads((out2 / "plan.json").read_text(encoding="utf-8"))
+        self.assertEqual({i["action"] for i in doc2["items"]}, {"none"})
 
-    def snapshot(self):
-        return {p.relative_to(self.tmp).as_posix(): p.read_bytes() for p in (self.tmp / "Lua").rglob("*") if p.is_file()} | \
-            {p.relative_to(self.tmp).as_posix(): p.read_bytes() for p in (self.tmp / "mod_storage").rglob("*") if p.is_file()}
+    def test_interrupted_apply_restores_from_log(self):
+        self.interleaved()
+        _, _, out = self.plan()
+        before = self.snapshot()
+        real = upgrade_roots.os.replace
+
+        def crash(src, dst):
+            if str(dst).endswith(DAY + ".migrated.txt"):
+                raise OSError("disk full")
+            return real(src, dst)
+        argv = ["upgrade_roots.py", "apply", "--plan", str(out / "plan.json"), "--backup", str(self.tmp / "backup")]
+        with mock.patch.object(upgrade_roots.os, "replace", crash), mock.patch.object(sys, "argv", argv):
+            self.assertRaises(OSError, upgrade_roots.main)
+        # the day file is merged but has no receipt: the mod refuses it, and so does plan
+        r = run("plan", "--legacy", self.old, "--current", self.new, "--out", self.tmp / "mid")
+        self.assertEqual(r.returncode, 2, r.stdout)
+        # undo as the docstring says
+        for line in (self.tmp / "backup" / "apply-log.txt").read_text(encoding="utf-8").splitlines():
+            what, path = line.split(" ")[:2] if " " in line else (line, "")
+            name = path.removeprefix("current/")
+            if what == "replace":
+                shutil.copy2(self.tmp / "backup" / "current" / name, self.new / name)
+            elif what == "receipt" and (self.new / name).exists():
+                (self.new / name).unlink()
+        self.assertEqual(self.snapshot(), before)
+
+    def snapshot(self, *tops):
+        return {p.relative_to(self.tmp).as_posix(): p.read_bytes() for t in tops or ("Lua", "mod_storage")
+                for p in (self.tmp / t).rglob("*") if p.is_file()}
 
     def blocked(self, reason):
         before = self.snapshot()
@@ -116,6 +151,31 @@ class UpgradeRoots(unittest.TestCase):
         self.put(self.old, "identity.txt", "")
         self.put(self.new, "identity.txt", C + "\n")
         self.blocked("is empty")
+
+    def test_json_the_lua_decoder_refuses(self):
+        for bad in ('{"t":3,"k":"C","x":1e400}', '{"t":3,"k":"C","x":' + "9" * 400 + "}", '{"t":3,"k":"C","u":"\\uD800"}',
+                    '{"t":3,"k":"C","u":"a\x7fb"}', "{\"t\":3,\"k\":\"C\",\"d\":" + "[" * 20 + "]" * 20 + "}", '{"t":' + "9" * 5000 + ',"k":"C"}'):
+            with self.subTest(bad=bad[:30]):
+                self.put(self.old, DAY, '{"t":1,"k":"A"}\n')
+                self.put(self.new, DAY, bad + "\n")
+                self.put(self.new, "identity.txt", C + "\n")   # another file still gets its own verdict
+                self.blocked(DAY)
+                self.assertEqual({i["name"]: i["action"] for i in json.loads((self.tmp / "plan" / "plan.json").read_text("utf-8"))["items"]}["identity.txt"], "none")
+                shutil.rmtree(self.tmp / "plan")
+        self.put(self.new, DAY, '{"t":3,"k":"C","u":"\\uD83D\\uDE00\\u00e9"}\n')   # a valid pair and a plain escape
+        r, _, _ = self.plan()
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_times_that_collapse_to_one_double(self):
+        self.put(self.old, DAY, '{"t":9007199254740992,"k":"A"}\n')
+        self.put(self.new, DAY, '{"t":9007199254740993,"k":"C"}\n')
+        self.blocked("not later")
+
+    def test_receipt_covers_a_prefix_but_the_rest_is_broken(self):
+        self.put(self.old, "identity.txt", A + "\n")
+        self.put(self.new, "identity.txt", A + "\n1\tbind\n")
+        self.put(self.new, "identity.txt.migrated.txt", receipt("srv", "identity.txt", [A]))
+        self.blocked("malformed identity row")
 
     def test_stray_cr(self):
         self.put(self.old, DAY, '{"t":1,"k":"A"}\r')   # a Windows line end cut after CR
@@ -248,6 +308,15 @@ class UpgradeRoots(unittest.TestCase):
         self.put(self.old, "identity.txt", A + "\n")
         self.put(self.new, "identity.txt", A.replace("000032", "000096") + "\n")
         self.blocked("two SteamIDs")
+
+    def test_old_horde_id_file_edited_later(self):
+        self.put(self.old, "horde-seq-1.txt", "60\n", 3000)
+        self.put(self.new, "horde-seq-1.txt", "62\n", 2000)
+        self.blocked("pick one by hand")
+        shutil.rmtree(self.tmp / "plan")
+        self.put(self.old, "horde-seq-1.txt", "62\n", 3000)   # same content: nothing to decide
+        r, _, _ = self.plan()
+        self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_old_settings_edited_later(self):
         self.put(self.old, "config.json", '{"a":1}', 3000)

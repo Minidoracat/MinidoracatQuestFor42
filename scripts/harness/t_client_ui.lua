@@ -829,6 +829,35 @@ return function(T)
     -- the server says what that exchange became (Exchange.made), long after its result cache forgot the packet
     push("result", { ok = true, code = "OK", command = "exchange", requestId = ex2.args.requestId, replay = true, state = "paid", coins = 20 })
     check(X.phase == "paid" and X.result.coins == 20, "asked again: the server's answer for that exchange is shown")
+    do
+        local gt, wrap = getText, fake.Text.wrap
+        local amount, title = string.rep("A", 52), string.rep("B", 70)
+        getText = function(key, ...)
+            if key == "IGUI_MQ_UI_ExArrowCoins" then return amount end
+            if key == "IGUI_MQ_UI_ExPaid" then return title end
+            if key == "IGUI_MQ_UI_ExPaidBody" then return "balance" end
+            return gt(key, ...)
+        end
+        fake.Text.wrap = function(s, w)
+            local n = math.floor(w / 7)
+            if #s > n then return { s:sub(1, n), s:sub(n + 1) } end
+            return { s }
+        end
+        X.layout()
+        getText, fake.Text.wrap = gt, wrap
+        local coins, lines, body = nil, {}, nil
+        for i = 1, X.canvas.n do
+            local op = X.canvas.ops[i]
+            if op.s == amount then coins = op end
+            if type(op.s) == "string" and op.s:match("^B+$") then lines[#lines + 1] = op end
+            if op.s == "balance" then body = op end
+        end
+        check(coins and coins.y + X.win:contentTop() >= X.field.y + X.field.height
+            and coins.x + D.textW(coins.s) <= X.win.width, "long conversion goes below the field, inside the window")
+        check(#lines == 2 and lines[1].s .. lines[2].s == title and lines[2].y >= lines[1].y + D.fontH()
+            and body and body.y >= lines[2].y + D.fontH() and X.pool.items.submit.y >= X.win:contentTop() + body.y + D.fontH(),
+            "the entire wrapped success title fits above the balance and Close")
+    end
     -- STALE: the request made no exchange (first send or asked again); nothing in the log the client shows changes that
     X.open()
     X.onText("20")

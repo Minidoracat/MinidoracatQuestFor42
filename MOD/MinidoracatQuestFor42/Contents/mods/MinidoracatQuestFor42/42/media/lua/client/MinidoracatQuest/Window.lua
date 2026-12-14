@@ -108,7 +108,8 @@ function W.navWidth()
         w = math.max(w, D.textW(getText(k), UIFont.Small))
     end
     for _, s in ipairs(W.specs) do w = math.max(w, D.textW(getText(s.label), UIFont.Small)) end
-    return math.max(120, math.min(240, w + 8 + 16 + 6 + 16))
+    local cap = math.max(240, math.min(10 * D.fontH(UIFont.Small), math.floor(getCore():getScreenWidth() / 4)))
+    return math.max(120, math.min(cap, w + 8 + 16 + 6 + 16))
 end
 
 -- ===== window =====
@@ -248,15 +249,15 @@ function W.build(UI)
     local core = getCore()
     local sw, sh = core:getScreenWidth(), core:getScreenHeight()
     local w, h = W.defaultSize()
+    W.navW = W.navWidth()
     local win = UI.Window.new({ x = math.floor((sw - w) / 2), y = math.floor((sh - h) / 2), width = w, height = h,
         title = getText("IGUI_MQ_Name"), icon = "markerCrown", theme = theme, resizable = true,
-        minWidth = math.min(640, w), minHeight = math.min(460, h), opaque = D.has(UI, "opaqueWindow") or nil,
+        minWidth = math.min(math.max(640, W.navW + 400), w), minHeight = math.min(460, h), opaque = D.has(UI, "opaqueWindow") or nil,
         onResize = function() MinidoracatQuest.Window.layout() end,
         onClose = function() MinidoracatQuest.Window.onClosed() end })
     win.onEscape = function() win:close() end
     W.win, W.UI, W.theme, W.pages = win, UI, theme, {}
     W.baseMinH = win.minHeight
-    W.navW = W.navWidth()
     local top = win:contentTop()
     W.balBtn = UI.Button.new({ x = 6, y = top + 6, width = W.navW - 12, title = "",
         theme = theme, target = W, onClick = function() MinidoracatQuest.Window.select("exchange") end })

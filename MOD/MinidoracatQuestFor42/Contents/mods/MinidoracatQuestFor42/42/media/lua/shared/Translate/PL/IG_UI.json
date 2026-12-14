@@ -1645,7 +1645,7 @@
   "IGUI_MQ_UI_TitleCondNewbie": "Ukończ każdy krok zadań nowicjusza w ciągu %1 dni",
   "IGUI_MQ_UI_TitleCondRank": "Sezon %1, punkty: %2",
   "IGUI_MQ_UI_TitleCondFirst": "Sezon %1: 1. miejsce w \"%2\"",
-  "IGUI_MQ_WhatsNew": "Nowe okno zadań, saldo punktów zawsze na górze. Wpłaty do wspólnej puli są teraz w Hordach.",
+  "IGUI_MQ_WhatsNew": "Długie nazwy śledzonych zadań są zawijane. Przy dużej czcionce łatwiej odczytać saldo punktów.",
   "IGUI_MQ_Code_PRICE_CHANGED": "Właściciel serwera właśnie zmienił cenę. Ekran pokazuje już nową cenę; sprawdź ją i spróbuj ponownie.",
   "IGUI_MQ_Code_SHOP_OFF": "Właściciel serwera wyłączył ten sposób wydawania punktów. Nie pobrano punktów.",
   "IGUI_MQ_Code_SHIELD_HELD": "Masz już ochronę serii. Kolejną możesz kupić, gdy ta zostanie zużyta.",

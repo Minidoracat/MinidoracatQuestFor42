@@ -30,7 +30,7 @@ Daily and weekly quests, achievements, season leaderboards and titles; pair it w
 [/list]
 [h3]Opening and sizing the window[/h3]
 [list]
-[*] [b]Hotkey[/b]: unbound by default. Set "Open / close Quests & Achievements" under "Minidoracat Quests & Achievements" in Options > Key Bindings; "Collapse / expand the tracker panel" in the same group folds the tracker panel.
+[*] [b]Hotkey[/b]: unbound by default. Set "Toggle Quests & Achievements" under "Minidoracat Quests & Achievements" in Options > Key Bindings; "Collapse / expand the tracker panel" in the same group folds the tracker panel.
 [*] [b]Number on the toolbar icon[/b]: completions and unlocks you have not seen yet; it clears when you open the Daily quests or Achievements page.
 [*] [b]Left column[/b]: pages are grouped into "Quests" and "Progress"; your points balance is always at the top and takes you to the Points page; "Settings" is at the bottom left, with "Admin" under it for admins.
 [*] [b]Window size[/b]: drag the bottom-right corner and the game remembers it; when the size differs from the default, "Reset size" in the title bar brings it back.
@@ -348,7 +348,7 @@ A few players each stake points as a squad and meet a kill target together withi
 [*] [b]Hordes[/b]: during a horde an extra row sits on top; it does not use one of the 5 slots, and the ✕ on its right hides this horde. After a horde ends, a "Results" row waits there until the results open (see "Hordes" and "Horde results and notices").
 [*] [b]Squad contracts[/b]: a running contract adds a row under the horde row; it does not use one of the 5 slots (see "Squad contracts").
 [*] [b]Move and fold[/b]: drag the panel to move it and the game remembers where; the arrow in its title row folds it to one line, and so can a hotkey (see "Opening and sizing the window").
-[*] [b]Width[/b]: the panel is only as wide as its rows, and every progress bar ends at the same place; with a horde or results row it gets wider so place names are not cut. Point at its right edge for a handle: drag it left to set the widest the panel gets (the game remembers it), and the panel still shrinks when its rows are narrower; double-click the edge for the automatic width again. A panel in the right half of the screen keeps its right edge when its width changes.
+[*] [b]Width[/b]: the panel fits its contents and the progress bars line up on the right. Long quest names and horde details wrap when space is tight. Drag the handle on the right edge to the left to limit the width. The game remembers this limit. If text gets cut off, double-click the edge to restore automatic width. On the right half of the screen, the panel's right edge stays in place as the width changes.
 [*] [b]Background[/b]: "Tracker panel background opacity (%)" in Options > MODS > Quests & Achievements goes from 50 to 100, 80 by default; under 80 the text gets a black shadow.
 [*] [b]Untrack[/b]: point at a row and press the × that appears on its right.
 [*] [b]Removed on its own[/b]: daily quests at the daily reset, weekly quests at the weekly reset, a swapped quest, and an achievement that reached its top tier.

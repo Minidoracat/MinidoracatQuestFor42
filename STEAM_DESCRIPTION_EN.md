@@ -17,7 +17,7 @@ Daily and weekly quests, achievements, season leaderboards and titles; pair it w
 [h2]🚀 Quick start[/h2]
 [olist]
 [*] Click the trophy icon on the family toolbar to open Quests & Achievements
-[*] Check today's quests on the Daily quests page; they advance as you play
+[*] Press "Track" on a daily quest to see its progress at the top left, where long quest names wrap automatically
 [*] Complete quests and unlock achievements to earn points, then see your rank on the Leaderboards page
 [*] Spend points on the Points page: extra quest swaps, a streak shield, point titles and title colours; on servers with the Economy mod, Survivor Coins too
 [/olist]
@@ -37,6 +37,7 @@ Daily and weekly quests, achievements, season leaderboards and titles; pair it w
 
 [h2]🔗 More Minidoracat mods[/h2]
 All my mods are in the [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3809297109]Minidoracat Mods for B42 collection[/url] — pick what you need.
+Author's server: [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3855020552]Minidoracat B42 PVE Server mod collection[/url] (hosted in Taiwan, pure PVE).
 
 [h2]💬 Feedback & community[/h2]
 [list]

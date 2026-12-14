@@ -174,7 +174,8 @@ local function poolName(tpl) return A.questName(tpl.tid) .. (tpl.rare and (" " .
 local function pool(P, pg, F, kind, theme)
     local numW = math.max(60, A.textW("1,000,000") + 20)
     local ptsW = math.max(50, A.textW("10000") + 20)
-    local onW, dashW = 44, A.textW("-")
+    -- the "On" column fits its header: at a large font TR "Açık" ran into "Görev" (quest-ui-tr5-1212a)
+    local onW, dashW = math.max(44, A.textW(getText("IGUI_MQ_Admin_ColOn")) + A.GAP), A.textW("-")
     local names = {}
     -- measured with the "(changed)" mark, so a row that gets a drafted value does not move the fields
     for i, tpl in ipairs(MQ.Catalog[kind] or {}) do names[i] = getText("IGUI_MQ_Admin_Changed", poolName(tpl)) end
@@ -762,9 +763,15 @@ local function layoutExchange(P, pg, F)
         local lw = 0
         for _, r in ipairs(rows) do lw = math.max(lw, A.textW(r[1])) end
         local L = F:list("s")
+        -- label column at most half the box, both columns wrap inside their width (a large font TR value ran past
+        -- the box's right edge, quest-ui-tr5-1212a)
+        lw = math.min(lw, math.floor((F.width - 2 * A.PAD) / 2))
+        local vx = A.PAD + lw + 2 * A.GAP
+        local vw = F.width - A.PAD - vx
         for i, r in ipairs(rows) do
             F:item()
-            F:cells("s" .. i, { { text = r[1], x = A.PAD, token = "textMuted" }, { text = r[2], x = A.PAD + lw + 2 * A.GAP, token = r[3] } })
+            F:cells("s" .. i, { { text = r[1], x = A.PAD, w = lw + A.GAP, wrap = true, token = "textMuted" },
+                { text = r[2], x = vx, w = vw, wrap = true, token = r[3] } })
         end
         F:listEnd(L)
         if ecSources() then F:row({ F:button("ecsrc", getText("IGUI_MQ_Admin_EcOpen"), onEcSources) }) end

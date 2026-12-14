@@ -23,9 +23,12 @@ local PAD = 14
 
 function X.visible() return X.win ~= nil and X.win:isVisible() end
 
+-- wider with the font (400 at a 16 px Small font): TR at font size 5 wrapped the tiers to 1047 px tall (quest-ui-tr5-1212a)
+local function width() return math.min(math.max(400, 20 * D.fontH(nil)), getCore():getScreenWidth() - 40) end
+
 function X.build(UI)
     local theme = D.theme(UI)
-    local w = 400
+    local w = width()
     local core = getCore()
     local win = UI.Window.new({ x = math.floor((core:getScreenWidth() - w) / 2), y = math.floor(core:getScreenHeight() / 3),
         width = w, height = 240, title = getText("IGUI_MQ_UI_Fund"), icon = "skull", theme = theme,
@@ -112,6 +115,7 @@ end
 
 function X.layout()
     local UI, theme, win = X.UI, X.theme, X.win
+    if win.width ~= width() then win:setWidth(width()) end   -- the font changed since it was built
     X.pool:begin()
     local b = D.begin(X.canvas)
     local w = win.width - 2 * PAD
@@ -137,13 +141,19 @@ function X.layout()
             btn:setX(x)
             btn:setY(top + y)
             local mid = math.floor((btn.height - D.fontH()) / 2)
-            -- the last of 2+ tiers has its own achievement (horde_elite)
+            local pw = b:textRight(x + w, y + mid, getText("IGUI_MQ_UI_PointsN", D.num(t.pts or 0)), D.EXTRA.gold)
+            local ly = y + btn.height + 2
+            -- the last of 2+ tiers has its own achievement (horde_elite); under the name when it would run into the price
             if i == #tiers then
-                b:chip(x + btn.width + 8, y + math.floor((btn.height - D.chipH()) / 2), getText("IGUI_MQ_UI_TierElite"),
-                    D.EXTRA.gold, true)
+                local elite = getText("IGUI_MQ_UI_TierElite")
+                if btn.width + 8 + D.chipW(elite) + 8 <= w - pw then
+                    b:chip(x + btn.width + 8, y + math.floor((btn.height - D.chipH()) / 2), elite, D.EXTRA.gold, true)
+                else
+                    b:chip(x + 8, ly, elite, D.EXTRA.gold, true)
+                    ly = ly + D.chipH() + 2
+                end
             end
-            b:textRight(x + w, y + mid, getText("IGUI_MQ_UI_PointsN", D.num(t.pts or 0)), D.EXTRA.gold)
-            y = b:para(x + 8, y + btn.height + 2, D.paidTierLine(t), w - 8, "textMuted") + 4
+            y = b:para(x + 8, ly, D.paidTierLine(t), w - 8, "textMuted") + 4
         end
         y = y + 2
     end
@@ -157,8 +167,12 @@ function X.layout()
         local fill = X.pool:button("fill", UI, theme, getText("IGUI_MQ_UI_FundFill", D.num(q.left)), X, X.onFill, "chip",
             q.amount == q.left)
         fill.internal = q.left
-        fill:setX(x + X.field.width + 8)
-        fill:setY(top + y + math.floor((rowH - fill.height) / 2))
+        if X.field.width + 8 + fill.width <= w then
+            fill:setX(x + X.field.width + 8)
+            fill:setY(top + y + math.floor((rowH - fill.height) / 2))
+        else   -- no room beside the field: the next row
+            rowH = D.placeRow({ X.field, fill }, x, top + y, x + w, nil) - top - y
+        end
     end
     y = y + rowH + 8
     local why = reasonText(q)

@@ -1645,7 +1645,7 @@
   "IGUI_MQ_UI_TitleCondNewbie": "%1 天内完成新手任务的每一步",
   "IGUI_MQ_UI_TitleCondRank": "第 %1 季积分%2",
   "IGUI_MQ_UI_TitleCondFirst": "第 %1 季「%2」榜第一",
-  "IGUI_MQ_WhatsNew": "任务窗口改版：页面分成「任务」「成果」两组，左上角随时看得到积分余额。全服捐献搬到尸潮任务页。",
+  "IGUI_MQ_WhatsNew": "追踪面板上的长任务名称会自动换行。放大字体后，积分余额和兑换金额也更容易看清楚。",
   "IGUI_MQ_Code_PRICE_CHANGED": "服主调整了价格，界面已更新为新的价格。请确认后再试一次。",
   "IGUI_MQ_Code_SHOP_OFF": "服主已关闭这个积分用途，积分没有扣。",
   "IGUI_MQ_Code_SHIELD_HELD": "你手上已经有 1 天保护，用掉之后才能再换。",

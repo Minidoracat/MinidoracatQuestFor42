@@ -13,7 +13,9 @@
 --   Width (plan hud-width, user 2026-10-29): as wide as the widest row needs, between H.minWidth() and H.width(); a
 --   horde or results row takes all of H.width(). Dragging the right edge sets a smaller cap (layout.ini maxW), a
 --   double click or a drag past H.width() clears it; a panel in the right half keeps its right edge when the width
---   changes. The background alpha is the HudOpacity MOD option; under 80 % the text gets a shadow (Draw.renderOps).
+--   changes. With the automatic width a text the cap cuts wraps instead (D.wrap; up to 3 lines, the row grows; a
+--   dragged cap still cuts them). The background alpha is the HudOpacity MOD option; under 80 % the text gets a
+--   shadow (Draw.renderOps).
 --   Data: state.pins, state.trk, state.hordes and state.contracts, kept fresh by the server while the panel is on
 --   ("track"; Sync.lua).
 --   Texts and widths are laid out when the data changes; render only walks the op list (Draw canvas).
@@ -202,8 +204,12 @@ function H.fit(p, w)
 end
 function H.titleH() return D.fontH() + 10 end
 -- an open row: tag + name, then bar + progress (long DE / FR / RU names keep the full width); a done row: one line.
--- The horde row is 4 px taller: its Map hit box spans line 2 (24 px and more) without reaching the next row's unpin
-function H.rowH(r) return D.chipH() + (r.done and 6 or (2 + D.fontH() + (r.horde and 10 or 6))) end
+-- The horde row is 4 px taller: its Map hit box spans line 2 (24 px and more) without reaching the next row's unpin.
+-- r.more: the lines its wrapped texts added (H.layout sets it, so the hit boxes and the scenario's rowH agree)
+function H.rowH(r)
+    local lh = D.fontH(nil)
+    return D.chipH() + (r.done and 6 or (2 + lh + (r.horde and 10 or 6))) + (r.more or 0) * (lh + 2)
+end
 
 function H.defaultXY()
     local data = getPlayerData and getPlayerData(0) or nil
@@ -245,13 +251,32 @@ end
 -- in p.hits (those are unpin targets); their hover texts go through the canvas tips. In the rest the countdown
 -- opens line 2 instead: "Next wave in 0:38" beside "Wave 2/3 cleared" left no room for the spot even in English
 -- (quest-hui-en-1027a; ES kept "Oleada 2..."). The results row: a Results button at the right of line 1
--- (p.resultHit), the wait note on line 2.
+-- (p.resultHit), the wait note on line 2. With the automatic width (wrap) a name that would take more than 2 lines
+-- beside the countdown moves the countdown to line 2 like the rest (TR at font size 5), and a text that does not
+-- fit beside a countdown on line 2 starts on the next line; the texts stay left of the Map button.
 local function tip(b, x, y, w, h, text)
     local tips = b.cv.tips
     tips[#tips + 1] = { x = x, y = y, w = w, h = h, text = text, tw = D.textW(text), th = D.fontH() }
 end
 
-local function resultRowOps(b, r, y, w, pad, lh)
+-- s at x, y in maxW: one line cut to fit (fitText: it fits, a dragged cap, or no framework wrap), else up to `most`
+-- lines (D.wrap), the last one cut with the whole text as its hover tip; returns the number of lines
+local function textLines(b, x, y, s, maxW, token, wrap, most, lines)
+    if not lines and (not wrap or D.textW(s, nil) <= maxW or not D.has(b.UI, "textWrap")) then
+        b:fitText(x, y, s, maxW, token)
+        return 1
+    end
+    local ls, step = lines or D.wrap(b.UI, s, maxW, nil), D.fontH(nil) + 2
+    local n = math.min(#ls, most)
+    for i = 1, n - 1 do b:text(x, y + (i - 1) * step, ls[i], token, nil) end
+    local last = n < #ls and table.concat(ls, " ", n) or ls[n]
+    local shown = D.fit(b.UI, last, maxW, nil)
+    local tw = b:text(x, y + (n - 1) * step, shown, token, nil)
+    if shown ~= last then tip(b, x, y + (n - 1) * step, math.max(tw, 1), step - 2, s) end
+    return n
+end
+
+local function resultRowOps(b, r, y, w, pad, lh, wrap)
     local nameX = pad + b:chip(pad, y, r.tag, r.state == "success" and D.EXTRA.success or "textMuted") + 6
     local label = getText("IGUI_MQ_Horde_ResultBtn")
     local bw = D.textW(label) + 12
@@ -259,46 +284,66 @@ local function resultRowOps(b, r, y, w, pad, lh)
     b:border(bx, y + 1, bw, lh + 2, "textMuted")
     b:text(bx + 6, y + 3, label, "text")
     b.cv.resultHit = { x0 = bx, y0 = y, x1 = bx + bw, y1 = y + D.chipH() }
-    b:fitText(nameX, y + 3, r.name, bx - 6 - nameX, "text")
-    b:fitText(pad, y + D.chipH() + 2, r.line, w - 2 * pad, "textMuted")
+    local n = textLines(b, nameX, y + 3, r.name, bx - 6 - nameX, "text", wrap, 3, nil)
+    local n2 = textLines(b, pad, y + D.chipH() + 2 + (n - 1) * (lh + 2), r.line, w - 2 * pad, "textMuted", wrap, 3, nil)
+    r.more = n + n2 - 2
 end
 
-local function hordeRowOps(b, r, y, w, pad, lh)
-    if r.result then return resultRowOps(b, r, y, w, pad, lh) end
+local function hordeRowOps(b, r, y, w, pad, lh, wrap)
+    if r.result then return resultRowOps(b, r, y, w, pad, lh, wrap) end
     local tok = r.state == "active" and D.EXTRA.horde or D.EXTRA.hordeSoon
     local nameX = pad + b:chip(pad, y, r.tag, tok) + 6
-    local ch = D.chipH()
+    local ch, step = D.chipH(), lh + 2
     local xr = w - pad - 18
     b.cv.hideHit = { x0 = xr, y0 = y, x1 = w, y1 = y + ch, xx = w - pad - 12, ty = y + 3, id = r.hordeId }
     -- the short label (one line on the panel); the long MuteTip is on the daily / hordes page button
     tip(b, xr, y, w - xr, ch, getText("IGUI_MQ_Horde_MuteHud"))
-    local rest = r.state == "rest"
-    local tw = rest and 0 or b:textRight(xr - 4, y + 3, r.time, tok) + 8
-    b:fitText(nameX, y + 3, r.name, xr - 4 - tw - nameX, "text")
-    local ly = y + ch + 2
-    local lx = rest and pad + b:text(pad, ly, r.time, tok) + 6 or pad
-    local right = w - pad
+    local down, lines = r.state == "rest", nil
+    if not down and wrap and D.has(b.UI, "textWrap") then
+        local room = xr - 12 - D.textW(r.time, nil) - nameX
+        if D.textW(r.name, nil) > room then
+            if room > 0 then lines = D.wrap(b.UI, r.name, room, nil) end
+            if not lines or #lines > 2 then down, lines = true, nil end
+        end
+    end
+    local tw = down and 0 or b:textRight(xr - 4, y + 3, r.time, tok) + 8
+    local n = textLines(b, nameX, y + 3, r.name, xr - 4 - tw - nameX, "text", wrap, 3, lines)
+    local ly = y + ch + 2 + (n - 1) * step
+    local top2 = ly
+    local right, bx, bw = w - pad, nil, nil
     if r.mapX ~= nil then
         local label = getText("IGUI_MQ_UI_Map")
-        local bw, bh = D.textW(label) + 12, lh + 2
-        local bx, by = w - pad - bw, ly - 1
-        b:border(bx, by, bw, bh, "textMuted")
+        local bh = lh + 2
+        bw = D.textW(label) + 12
+        bx = w - pad - bw
+        b:border(bx, ly - 1, bw, bh, "textMuted")
         b:text(bx + 6, ly, label, "text")
-        tip(b, bx, by, bw, bh, getText("IGUI_MQ_UI_ShowOnMap"))
-        b.cv.mapHit = { x0 = bx, y0 = y + ch, x1 = bx + bw, y1 = y + H.rowH(r) - 2, x = r.mapX, y = r.mapY }
+        tip(b, bx, ly - 1, bw, bh, getText("IGUI_MQ_UI_ShowOnMap"))
         right = bx - 6
     end
-    if r.target == nil then return b:fitText(lx, ly, r.line, right - lx, "textMuted") end
-    -- the count does not fit: cut it (it would draw past the panel's left edge right-aligned), no bar (C5)
-    if D.textW(r.line) > right - lx then return b:fitText(lx, ly, r.line, right - lx, "textMuted") end
-    local pw = b:textRight(right, ly, r.line, "textMuted")
-    local barW = right - lx - pw - 8
-    if barW >= 24 then
-        b:bar(lx, ly + math.floor((lh - 4) / 2), barW, 4, r.target > 0 and r.prog / r.target or 0, D.EXTRA.horde)
+    local lx = down and pad + b:text(pad, ly, r.time, tok) + 6 or pad
+    local moved = 0
+    local lineW = D.textW(r.line, nil)
+    if wrap and lx > pad and lineW > right - lx then ly, lx, moved = ly + step, pad, 1 end
+    local n2 = 1
+    if r.target == nil or lineW > right - lx then
+        -- a count that does not fit is wrapped or cut from the left edge (right-aligned it would draw past it), no bar (C5)
+        n2 = textLines(b, lx, ly, r.line, right - lx, "textMuted", wrap, 3, nil)
+    else
+        local pw = b:textRight(right, ly, r.line, "textMuted")
+        local barW = right - lx - pw - 8
+        if barW >= 24 then
+            b:bar(lx, ly + math.floor((lh - 4) / 2), barW, 4, r.target > 0 and r.prog / r.target or 0, D.EXTRA.horde)
+        end
+    end
+    r.more = n - 1 + moved + n2 - 1
+    if bx ~= nil then
+        b.cv.mapHit = { x0 = bx, y0 = top2 - 2, x1 = bx + bw, y1 = y + H.rowH(r) - 2, x = r.mapX, y = r.mapY }
     end
 end
 
-function H.layout(p)
+-- cut: lay out without wrapping (wrapped rows came out taller than the screen)
+function H.layout(p, cut)
     H.dirty = false
     local rows = H.rows(C.state, C.defs())
     local pins = 0
@@ -312,35 +357,35 @@ function H.layout(p)
     local b = D.begin(p)
     local pad, w, lh = H.PAD, p.width, D.fontH()
     local th = H.titleH()
-    local h = th + pad
-    if not p.collapsed then
-        for _, r in ipairs(rows) do h = h + H.rowH(r) end
-    end
+    local wrap = p.maxW == nil and not cut   -- a cap the player dragged cuts the texts (hover shows them whole)
     local s = b.colors.surface
-    b:fill(0, 0, w, h, { r = s.r, g = s.g, b = s.b, a = H.opacity })
-    b:border(0, 0, w, h, "border")
+    b:fill(0, 0, w, 0, { r = s.r, g = s.g, b = s.b, a = H.opacity })
+    b:border(0, 0, w, 0, "border")
+    local bg = p.n - 1   -- background and frame: their height is known once the (maybe wrapped) rows are laid out
     b:icon(pad, pad - 1, 14, "markerStar", D.EXTRA.gold, "*")
     local tw = b:text(pad + 20, pad - 3, getText("IGUI_MQ_UI_HudTitle"), "text")
     b:text(pad + 28 + tw, pad - 3, getText("IGUI_MQ_UI_Count", tostring(pins), tostring(Q.Contract.LIMIT.MAX_PINS)),
         "textMuted")
     b:arrow(w - pad - 8, pad + math.floor(lh / 2) - 4, not p.collapsed, "textMuted")
+    local y = th
     if not p.collapsed then
-        local y = th
         local xRight = w - pad - 16   -- room for the hover x
         local countW = H.countW(rows)
         for _, r in ipairs(rows) do
             local top = y
             local nameX = not r.horde and pad + b:chip(pad, y, r.tag, r.contract and D.EXTRA.gold or "textMuted") + 6
             if r.horde then
-                hordeRowOps(b, r, y, w, pad, lh)
+                hordeRowOps(b, r, y, w, pad, lh, wrap)
             elseif r.done then
                 local pw = b:textRight(xRight, y + 3, getText("IGUI_MQ_UI_PlusPoints", D.num(r.pts)), D.EXTRA.success)
                 b:icon(xRight - pw - 16, y + 3, 14, "check", D.EXTRA.success, "v")
                 b:fitText(nameX, y + 3, r.name, xRight - pw - 24 - nameX, "textMuted")
             else
                 local tw = r.time ~= nil and b:textRight(w - pad, y + 3, r.time, D.EXTRA.gold) + 8 or 0
-                b:fitText(nameX, y + 3, r.name, (r.time ~= nil and w - pad - tw or xRight) - nameX, "text")
-                local ly = y + D.chipH() + 2
+                local nameW = (r.time ~= nil and w - pad - tw or xRight) - nameX
+                -- At very narrow widths a column of single letters is no more useful than a tip.
+                r.more = textLines(b, nameX, y + 3, r.name, nameW, "text", wrap and nameW >= 3 * lh, 3, nil) - 1
+                local ly = y + D.chipH() + 2 + r.more * (lh + 2)
                 b:textRight(w - pad, ly, H.countText(r), "textMuted")
                 b:bar(pad, ly + math.floor((lh - 4) / 2), w - 2 * pad - countW - 8, 4, r.target > 0 and r.prog / r.target or 0,
                     r.color or "accent")
@@ -351,6 +396,9 @@ function H.layout(p)
             end
         end
     end
+    local h = y + pad
+    if wrap and h > getCore():getScreenHeight() then return H.layout(p, true) end
+    p.ops[bg].h, p.ops[bg + 1].h = h, h
     p.gripTip = getText("IGUI_MQ_UI_HudResize")
     p.gripTipW = D.textW(p.gripTip) + 12
     p:setHeight(h)
@@ -477,7 +525,7 @@ function H.onMouseDown(p, x, y)
             local now = getTimestampMs()
             if p.gripAt ~= nil and now - p.gripAt < H.DOUBLE_MS then
                 p.gripAt, p.maxW = nil, nil   -- a double click: the automatic width again
-                H.layout(p)
+                H.layout(p, false)
                 H.persist()
             else
                 p.gripAt, p.sizing = now, { dx = p.width - x }
@@ -502,7 +550,7 @@ function H.onSizing(p)
     if not isMouseButtonDown(0) then return H.endSizing(p) end
     local cap, w = H.width(), math.floor(p:getMouseX() + p.sizing.dx)
     if w >= cap then p.maxW = nil else p.maxW = math.max(math.min(H.minWidth(), cap), w) end
-    H.layout(p)
+    H.layout(p, false)
 end
 
 function H.endSizing(p)
@@ -572,7 +620,7 @@ function H.sync()
     local p = H.panel
     if want and p == nil then p = H.build() end
     if p == nil then return end
-    if want and H.dirty then H.layout(p) end
+    if want and H.dirty then H.layout(p, false) end
     want = want and #(p.rows or {}) > 0
     if want ~= (p:isVisible() == true) then p:setVisible(want) end
 end
@@ -595,7 +643,7 @@ function H.toggleCollapsed(p)
     p = p or H.panel
     if p == nil or not p:isVisible() then return false end
     p.collapsed = not p.collapsed
-    H.layout(p)
+    H.layout(p, false)
     H.persist()
     return true
 end

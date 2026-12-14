@@ -12,6 +12,6 @@
   "UI_MinidoracatQuest_ShowChatTitles": "Unvanları sohbette göster",
   "UI_MinidoracatQuest_ShowChatTitles_tooltip": "Yazan oyuncunun unvanı, sohbet satırlarında isminin ardında.",
   "UI_optionscreen_binding_MinidoracatQuest": "Minidoracat Görevler ve Başarımlar",
-  "UI_optionscreen_binding_MinidoracatQuest_Toggle": "Görevler ve Başarımlar'ı aç / kapat",
+  "UI_optionscreen_binding_MinidoracatQuest_Toggle": "Görev penceresini aç / kapat",
   "UI_optionscreen_binding_MinidoracatQuest_Hud": "Takip panelini daralt / genişlet"
 }

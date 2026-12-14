@@ -229,23 +229,16 @@ function St.path(file)
 end
 
 local function openFile(path, mode)
-    if getModStorage ~= nil then
-        local store = getModStorage()
-        if mode == "read" then return store:reader(path) end
-        if mode == "bytes" then return store:dataInput(path) end
-        if mode == "append" then return store:appender(path) end
-        return store:writer(path)
-    end
-    -- compat-4222: drop these three calls when stable; keep ModStorage above.
-    if mode == "read" then return getFileReader(path, false) end
-    if mode == "bytes" then return getFileInput(path) end
-    return getFileWriter(path, true, mode == "append")
+    local store = getModStorage()
+    if mode == "read" then return store:reader(path) end
+    if mode == "bytes" then return store:dataInput(path) end
+    if mode == "append" then return store:appender(path) end
+    return store:writer(path)
 end
 
+-- true when either root has the name: ModStorage.exists falls back to the legacy Lua root
 local function present(path)
-    if getModStorage ~= nil then return getModStorage():exists(path) end
-    -- compat-4222: drop this call when stable; keep ModStorage.exists.
-    return cacheFileExists(path)
+    return getModStorage():exists(path)
 end
 
 local function closeFile(f) f:close() end
@@ -310,9 +303,7 @@ function St.readLines(path, max)
 end
 
 local function current(path)
-    if getModStorage ~= nil then return fileExists(getMyDocumentFolder() .. "/" .. Q.Util.storageRoot() .. path) end
-    -- compat-4222: drop the shared-root case when stable; keep the physical current-root check.
-    return cacheFileExists(path)
+    return fileExists(getMyDocumentFolder() .. "/" .. Q.Util.storageRoot() .. path)
 end
 
 -- Whole-file replacements only. PrintWriter can swallow failures; a fallback read is not proof of a write.
@@ -335,24 +326,21 @@ local function receipt(path, lines, n)
 end
 
 local function source(path)
-    -- compat-4222: drop only the outer guard after stable, keep the physical checks below.
-    if getModStorage ~= nil then
-        local new = current(path)
-        local old = fileExists(getMyDocumentFolder() .. "/Lua/" .. path)
-        local marked = current(path .. ".migrated.txt")
-        if type(new) ~= "boolean" or type(old) ~= "boolean" or type(marked) ~= "boolean" then return nil end
-        if present(path) ~= (new or old) then return false end
-        if marked then
-            if not new then return false end
-            local r = St.readLines(path .. ".migrated.txt", 1)
-            if r == false then return nil end
-            if not r or not r[1] then return false end
-            return "current", r[1]
-        end
-        if old then
-            if new then return false end
-            return "legacy"
-        end
+    local new = current(path)
+    local old = fileExists(getMyDocumentFolder() .. "/Lua/" .. path)
+    local marked = current(path .. ".migrated.txt")
+    if type(new) ~= "boolean" or type(old) ~= "boolean" or type(marked) ~= "boolean" then return nil end
+    if present(path) ~= (new or old) then return false end
+    if marked then
+        if not new then return false end
+        local r = St.readLines(path .. ".migrated.txt", 1)
+        if r == false then return nil end
+        if not r or not r[1] then return false end
+        return "current", r[1]
+    end
+    if old then
+        if new then return false end
+        return "legacy"
     end
     return "current"
 end

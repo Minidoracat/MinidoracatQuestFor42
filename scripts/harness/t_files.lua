@@ -11,7 +11,7 @@ return function(T)
     local fault, ms = {}, {}
     function ms:exists(path) return T.files[selected(path)] ~= nil end
     function ms:reader(path)
-        local reader = getFileReader(selected(path), false)
+        local reader = T.fileReader(selected(path))
         if reader and fault.decode == path then
             local nextLine = reader.readLine
             function reader:readLine()
@@ -31,14 +31,14 @@ return function(T)
     end
     function ms:dataInput(path)
         if fault.blind then return nil end
-        local input = getFileInput(selected(path))
+        local input = T.fileInput(selected(path))
         if input and fault.shortSkip then
             input.skipBytes = function(_, n) return n - 1 end
         end
         return input
     end
     function ms:writer(path)
-        local w = getFileWriter(new(path), true, false)
+        local w = T.fileWriter(new(path), false)
         if w then T.files[new(path)].eol = "\r\n" end
         if w and fault.truncate == path then
             local emit = w.writeln
@@ -50,7 +50,7 @@ return function(T)
     end
     function ms:appender(path)
         if fault.deny == path then return nil end
-        local w = getFileWriter(new(path), true, true)
+        local w = T.fileWriter(new(path), true)
         local emit, f = w.writeln, T.files[new(path)]
         f.eol = "\r\n"
         function w:writeln(line)
@@ -277,5 +277,58 @@ return function(T)
         T.check(log.flush() and #rows == 3 and rows[2]:find(ref, 1, true) and rows[3]:find("last", 1, true),
             "an evicted delivery does not consume a newer row: " .. ref)
     end
+    -- 0.10.0 on 42.23: getFileWriter appends land in the new root (ModStorage.java:175-185) and reads stop
+    -- falling back once that file exists, so both roots end up with the same name and no receipt.
+    T.section("files: the old release already ran on 42.23, then this version and a restart")
+    fault = {}
+    local c = "1\tbind\tCyd\t76561198000000160\tNEWGAME\t300"
+    local three, newer = '{"t":3,"k":"C"}', '{ "exchange": { "perDay": 9 } }'
+    local evDay = dir .. "events-" .. (string.gsub(Q.Clock.dayKey(T.now), "%-", "")) .. ".json"
+    local shared = { id, evDay, cfg, marks }
+    local function snapshot()
+        local out = {}
+        for _, p in ipairs(shared) do
+            for _, k in ipairs({ old(p), new(p), new(p .. ".migrated.txt") }) do
+                out[k] = T.files[k] and table.concat(T.files[k].lines, "\n") or false
+            end
+        end
+        return out
+    end
+    local function same(x, y)
+        for k, v in pairs(x) do if y[k] ~= v then return false end end
+        return true
+    end
+    Q = boot({ [old(id)] = file(a, b), [new(id)] = file(c), [old(evDay)] = file(one, two), [new(evDay)] = file(three),
+        [old(cfg)] = file(config), [new(cfg)] = file(newer), [old(marks)] = file("[" .. mark .. "]"),
+        [new(marks)] = file("[]"), [old(seq1)] = file("60"), [new(seq2)] = file("61") })
+    local before = snapshot()
+    for i = 1, 2 do
+        T.check(Q.Identity.privateUnreadable and not login("Ada", sid) and not login("Cyd", sid+128) and not login("Dee", sid+192),
+            "boot " .. i .. ": same-name identity in both roots blocks Steam access instead of trusting either half")
+        Q.EventLog.write("points", "Ada", { ref = "held" .. i })
+        T.check(not Q.EventLog.flush() and #Q.EventLog.buffer >= 1, "boot " .. i .. ": the day's events wait in memory")
+        Q.Hordes.markDeath("Bob", T.player { name = "Bob" })
+        T.check(Q.Config.file.status.conflict and Q.Config.get().exchange.perDay ~= 9 and same(before, snapshot()),
+            "boot " .. i .. ": settings flag the conflict; no shared name is written in either root")
+        Q = boot()
+    end
+    T.check(plan().id == 62, "horde ids continue from the higher slot when each root holds a different one")
+    local merged = T.deepcopy(T.files)   -- what scripts/upgrade_roots.py plan + apply leave behind
+    merged[new(id)], merged[old(id)] = file(a, b, c), nil
+    merged[new(evDay)], merged[old(evDay)] = file(one, two, three), nil
+    merged[old(cfg)], merged[old(marks)] = nil, nil
+    Q = boot(merged)
+    for i = 1, 2 do
+        T.check(not Q.Identity.privateUnreadable and login("Ada", sid) == "Ada" and login("Bo", sid+64) == "Bo"
+            and login("Cyd", sid+128) == "Cyd" and not login("Ada", sid+128) and not login("Cyd", sid),
+            "merged boot " .. i .. ": bindings from before and after the engine update both hold")
+        Q.EventLog.write("points", "Ada", { ref = "merged" .. i })
+        local had, queued = #T.files[new(evDay)].lines, #Q.EventLog.buffer
+        T.check(Q.EventLog.flush() and #T.files[new(evDay)].lines == had + queued and T.files[new(evDay)].lines[3] == three,
+            "merged boot " .. i .. ": the day's file keeps both halves and grows")
+        T.check(Q.Config.file.status.ok and Q.Config.get().exchange.perDay == 9, "merged boot " .. i .. ": newest settings apply")
+        Q = boot()
+    end
+    T.check(login("Dee", sid+192) == "Dee" and #T.files[new(id)].lines == 4, "new players bind after the merge")
     getModStorage, getMyDocumentFolder, fileExists = origStorage, origCache, origExists
 end

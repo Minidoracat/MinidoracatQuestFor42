@@ -16,9 +16,7 @@ end
 
 -- Paths sent over the wire stay relative. Never send the host's absolute cache directory.
 function U.storageRoot()
-    if getModStorage ~= nil then return "mod_storage/minidoracatquestfor42/" end
-    -- compat-4222: drop this return when stable; keep the mod_storage root.
-    return "Lua/"
+    return "mod_storage/minidoracatquestfor42/"
 end
 
 -- Log field: no newlines, tabs or square brackets (forged columns, pitfalls.md "Log").

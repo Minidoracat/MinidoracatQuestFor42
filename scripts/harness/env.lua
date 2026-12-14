@@ -170,17 +170,13 @@ function T.deepcopy(v)
     return out
 end
 
--- ===== files (42.22 by default; t_files overlays a second root) =====
+-- ===== files: 42.23 ModStorage. T.files[path] is the mod's own root, T.files["Lua/" .. path] the legacy root =====
 T.files = {}
 T.failWrites = false
 T.silentWrites = false   -- opens and closes fine but writes nothing (PrintWriter swallows IOException)
 T.unreadable = {}
-function getFileWriter(path, createIfNull, append)
-    -- Kahlua hands nil to a Java boolean parameter as null: NullPointerException (quest-hrs-chl-1102c, Store.writeLines
-    -- called without append), so a nil flag fails here too
-    if type(createIfNull) ~= "boolean" or type(append) ~= "boolean" then
-        error("getFileWriter: createIfNull and append must be booleans (Kahlua passes nil as null: NPE)")
-    end
+-- physical files by T.files key; t_files layers its own fault injection on these
+function T.fileWriter(path, append)
     if T.failWrites then return nil end
     local f = T.files[path]
     if f == nil or not append then
@@ -196,7 +192,7 @@ function getFileWriter(path, createIfNull, append)
         close = function() end,
     }
 end
-function getFileReader(path, createIfNull)
+function T.fileReader(path)
     local f = T.files[path]
     if f == nil or T.unreadable[path] then return nil end
     local i = 0
@@ -208,9 +204,7 @@ function getFileReader(path, createIfNull)
         close = function() end,
     }
 end
-function cacheFileExists(path) return T.files[path] ~= nil end
-
-function getFileInput(path)
+function T.fileInput(path)
     local f = T.files[path]
     if not f or T.unreadable[path] then return nil end
     local eol = f.eol or "\n"
@@ -233,6 +227,27 @@ function getFileInput(path)
         end,
         close = function() end,
     }
+end
+
+-- ModStorage.java:217-231: reads fall back to the legacy root; writes only go to the mod's own root
+local function selected(path)
+    if T.files[path] == nil and T.files["Lua/" .. path] ~= nil then return "Lua/" .. path end
+    return path
+end
+T.storage = {
+    exists = function(_, path) return T.files[selected(path)] ~= nil end,
+    reader = function(_, path) return T.fileReader(selected(path)) end,
+    dataInput = function(_, path) return T.fileInput(selected(path)) end,
+    writer = function(_, path) return T.fileWriter(path, false) end,
+    appender = function(_, path) return T.fileWriter(path, true) end,
+}
+function getModStorage() return T.storage end
+function getMyDocumentFolder() return "cache" end
+function fileExists(path)
+    local own = string.match(path, "^cache/mod_storage/minidoracatquestfor42/(.*)$")
+    if own then return T.files[own] ~= nil end
+    local legacy = string.match(path, "^cache/(Lua/.*)$")
+    return legacy ~= nil and T.files[legacy] ~= nil
 end
 
 function getServerName() return T.mode == "server" and "servertest" or "" end   -- LuaManager.java:4099-4105

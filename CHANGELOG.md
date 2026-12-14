@@ -18,6 +18,8 @@
 
 - 支援 Project Zomboid 42.23.0。本版最低需要 42.23.0，還在 42.22.2 的伺服器或單人遊戲請先更新遊戲。
 
+> 技術要點：資料改放 `Zomboid/mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器名>/`，舊位置 `Zomboid/Lua/MinidoracatQuest/<伺服器名>/` 只在升級時讀。伺服器若已用舊版在 42.23 開過服，兩處會有同名檔，本版會暫停那些檔（身分檔同名時暫停 Steam 身分驗證）；停服備份後用 GitHub 上的 `scripts/upgrade_roots.py` 先 `plan`、沒有 `BLOCK` 再 `apply`。
+
 ### 修正
 
 - 升級到 42.23 時，保留原有的 Steam 帳號綁定、當天的事件記錄和管理設定。管理面板會顯示新位置，報表沒寫完整時不再顯示匯出成功。

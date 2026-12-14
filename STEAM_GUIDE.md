@@ -695,8 +695,8 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3827762894
 [/list]
 === ⚙️ 設定檔 config.json
 管理面板的設定（限時活動與賽季長度除外）也存成檔案，不進遊戲也能改。看面板「變更紀錄」或 console 的 settings files:。以下位置相對於伺服器的使用者目錄（預設 ~/Zomboid，Windows 為 %USERPROFILE%\Zomboid，指定 -cachedir 時用該目錄）。
-42.22.2：Lua/MinidoracatQuest/<伺服器名>/
-42.23 RC4：mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器名>/
+mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器名>/（42.23.0 起）
+舊位置 Lua/MinidoracatQuest/<伺服器名>/（42.22.2 以前）：升級後第一次用到時核對、轉存，之後不再寫入。
 單人把最後一層換成 sp_<存檔名>，例如 sp_Riverside/config.json。
 [table]
 [tr][th]檔案[/th][th]用途[/th][/tr]
@@ -776,6 +776,7 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3827762894
 [list]
 [*] [b]Global ModData 17 張表[/b]：跟著世界存檔備份與回滾，不放 Steam 帳號與私人資料。
 [*] [b]升版[/b]：開服時核對轉存舊綁定和有效設定，當日首次寫入時轉存當日事件。舊檔保留；過往日期到舊目錄查，每日一檔、自行封存，同一天不要重複加總。
+[*] [b]舊版已經在 42.23 開過服[/b]：舊版會把之後的紀錄寫進新資料夾，兩邊出現同名檔，本版會暫停那個檔（身分檔同名時暫停 Steam 身分驗證）。停服、備份兩處後，用 GitHub 上的 scripts/upgrade_roots.py 先 plan、沒有 BLOCK 才 apply；它把兩段接起來、舊檔搬到備份資料夾。標 BLOCK 的請照原因人工決定。
 [*] [b]備份與降版[/b]：停服，世界存檔與兩版資料夾（含 .migrated.txt 結尾的轉存紀錄）一起備份。兩邊同名卻未確認轉存、檔案損壞或遺失，可能暫停 Steam 身分驗證或寫入。不要刪新檔試錯。降版前先核對並保留新增紀錄，再把最新資料還原到舊位置，搭配對應的世界存檔。降版期間有新增資料，再升版前須停服對帳，從乾淨快取重新轉存，不沿用舊收據。
 [/list]
 === ⚙️ 給 MOD 作者

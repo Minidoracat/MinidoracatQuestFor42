@@ -158,9 +158,9 @@ Project Zomboid Build 42 MOD，中文名「任務與成就」。單人與多人�
 
 管理面板的設定（限時活動與賽季長度除外）也存成檔案，不進遊戲也能改。先看伺服器 console 的 `settings files:` 或面板「變更紀錄」。`Zomboid` 代表使用者目錄（預設 `~/Zomboid`，Windows 為 `%USERPROFILE%\Zomboid`，指定 `-cachedir` 時換成該目錄）。
 
-- 42.22.2：`Zomboid/Lua/MinidoracatQuest/<伺服器名>/`
-- 42.23 RC4：`Zomboid/mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器名>/`
-- 單人把最後一層換成 `sp_<存檔名>`。例如 42.23 的 Riverside 存檔改 `Zomboid/mod_storage/minidoracatquestfor42/MinidoracatQuest/sp_Riverside/config.json`。
+- `Zomboid/mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器名>/`（42.23.0 起）
+- 舊位置 `Zomboid/Lua/MinidoracatQuest/<伺服器名>/`（42.22.2 以前）：升級後第一次用到時核對、轉存，之後不再寫入。
+- 單人把最後一層換成 `sp_<存檔名>`。例如 Riverside 存檔改 `Zomboid/mod_storage/minidoracatquestfor42/MinidoracatQuest/sp_Riverside/config.json`。
 
 | 檔案 | 用途 |
 |---|---|
@@ -422,6 +422,7 @@ if not isServer() then Events.OnGameStart.Add(register) end   -- 單人
 
 - Global ModData 共 17 張表，放在世界存檔裡，跟著存檔備份與回滾。這些表不放 Steam 帳號與私人資料。
 - **升版前先停服備份**：世界存檔、上述新舊兩個資料夾和其中的 `*.migrated.txt` 要成套保存。第一次開服會核對並轉存舊綁定和有效設定；當日有新事件才轉存當日記錄。舊檔原地保留，舊日期請到原資料夾查，不要把同一天的新舊數字相加。記錄每天一檔、不壓縮，由服主封存。
+- **舊版已經在 42.23 開過服**：遊戲先更新、MOD 還是 42.22.2-0.10.0 以前的版本時，舊版會把之後的綁定、事件和設定寫進新資料夾，兩處出現同名檔。本版不會自動合併，會暫停那個檔（身分檔同名時暫停 Steam 身分驗證）。停服、備份兩處後，用 GitHub 上的 `scripts/upgrade_roots.py`：先 `plan` 列出每個同名檔怎麼處理，沒有 `BLOCK` 才 `apply`。它把舊資料夾的前半段和新資料夾的後半段接起來，設定、屍體標記和屍潮編號留新的，舊檔搬到備份資料夾；新舊兩邊時間交錯、同一個名字綁到兩個 Steam 帳號、舊檔比新檔晚改等情況會標 `BLOCK`，請照原因人工決定。
 - **衝突時不要刪檔試錯**：同名卻無轉存紀錄、已轉存的檔案遺失或內容損壞，可能暫停 Steam 身分驗證或該檔寫入。停服，比對備份和兩處的完整內容，保留升版後新增的綁定與事件，核對後才恢復。降版會重新讀舊目錄；要先把核對過的最新資料與對應世界存檔一起還原，不能直接切回。只還原世界存檔不會還原外部設定。降版後若有新增資料，再升版前先停服對帳，另用乾淨的快取副本重新轉存；沿用上次升版的收據不會自動合併。
 
 ## 已知限制與殘餘風險

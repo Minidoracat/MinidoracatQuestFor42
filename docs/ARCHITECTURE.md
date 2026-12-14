@@ -294,8 +294,9 @@ donate = { enabled = false, target = 10000, min = 10, day = 6, time = "21:00", p
 
 ### 3.5 私有檔
 
-- 私有目錄：`<cachedir>/<root>/MinidoracatQuest/<serverKey>/`，42.22.2 的 `root` 是 `Lua`，42.23 RC4 是 `mod_storage/minidoracatquestfor42`。`serverKey`：專服用 `getServerName()`，單人用 `sp_<getWorld():getWorld()>`，`[%w_-]` 以外換成 `_`，取不到時用 `default`。
+- 私有目錄：`<cachedir>/mod_storage/minidoracatquestfor42/MinidoracatQuest/<serverKey>/`（`getModStorage()`，`versionMin=42.23.0`）；42.22.2 以前的舊根 `<cachedir>/Lua/MinidoracatQuest/<serverKey>/` 只在轉存時讀。`serverKey`：專服用 `getServerName()`，單人用 `sp_<getWorld():getWorld()>`，`[%w_-]` 以外換成 `_`，取不到時用 `default`。
 - `identity.txt`、當日事件和 `config.json` 逐檔轉存。只剩舊檔時，先讀完並驗證，複製至新根、全文讀回相符，最後才寫並驗證 `<檔名>.migrated.txt`。收據含相對檔名、歷史行數及校驗值；可編輯的設定不固定內容，後兩欄為 0。雙根無收據、收據不符或有收據缺新檔時拒絕讀寫該檔，不刪檔、不回退。舊根留作凍結備份，切回前須停服核對變更。
+- 舊版（0.10.0 以前）已在 42.23 跑過：`getFileWriter` 追加只寫現根、讀取在現根有檔後不再退回舊根（42.23.0 `Lua/ModStorage.java:175-185,217-231`），留下同名、無收據的兩根，本版照上條拒用。離線用 `scripts/upgrade_roots.py` 合併：journal（`identity.txt`、`events-*.json`）舊根在前、現根在後，現根每列時間不得早於舊根最後一列、同名不得綁兩個 SID；整檔（`config.json`、`marks.json`、`horde-seq-*.txt`）留現根，舊根較晚改或序號倒退就 BLOCK；`defaults.json`、`status.json`、`report-*.json` 只寫不讀。apply 前核對 sha256，舊根同名檔搬走而不刪，之後現根單獨存在即視為 `current`。
 - `identity.txt`：啟動時載入；空、格式錯、同名身分衝突或超過 200,000 行拒絕整表。新綁定寫在伺服器私有檔，核對位置與內容後才發布；未確認的名字不得取用 Steam 身分。無法確認整表時停用 Steam 驗證，非 Steam 仍依登入名。
 - 每日記錄在該日第一次寫入時驗證歷史。追加以實際位元組位置核對完整行，只重送未確認的尾段；半行或不相符停寫，其他日期獨立。緩衝上限 2,000 筆，未寫出的事件不跨程序保留，不能用作發獎帳本。
 - `marks.json` 和兩個 `horde-seq-*.txt` 也是可變檔，首次使用時驗證、轉存並記收據。標記無法確認時只維護記憶體；序號任一槽讀取失敗時不分配新序號。輪替覆寫中斷留下的空槽仍由另一槽復原。

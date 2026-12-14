@@ -695,8 +695,8 @@ Both sections sit on the "Admin > Hordes" tab; for the rules players see, read "
 [/list]
 === ⚙️ Settings file config.json
 You can edit admin settings (except timed events and season length) without joining. Check History or the console's settings files: line. Paths start in the server's user folder (~/Zomboid, %USERPROFILE%\Zomboid on Windows, or the folder set with -cachedir).
-42.22.2: Lua/MinidoracatQuest/<server name>/
-42.23 RC4: mod_storage/minidoracatquestfor42/MinidoracatQuest/<server name>/
+mod_storage/minidoracatquestfor42/MinidoracatQuest/<server name>/ (42.23.0 and later)
+Old location Lua/MinidoracatQuest/<server name>/ (42.22.2 and earlier): checked and copied the first time it is needed after the upgrade, never written again.
 In single player replace the last folder with sp_<save name>, for example sp_Riverside/config.json.
 [table]
 [tr][th]File[/th][th]Use[/th][/tr]
@@ -776,6 +776,7 @@ Example: the daily quest "Kill N zombies" (d_kill) gets a target of 30 to 60 and
 [list]
 [*] [b]17 Global ModData tables[/b]: backed up and rolled back with the world save; they hold no Steam accounts or private data.
 [*] [b]Upgrade[/b]: the mod verifies and copies bindings and valid settings at startup, and today's events on the first write that day. Old files stay in place. Archive earlier daily logs yourself. Never add both copies of the same day together.
+[*] [b]The old version already ran on 42.23[/b]: it writes later records into the new folder, so both folders hold files with the same name, and this version pauses each of them (a duplicated identity file pauses Steam identity checks). Stop the server, back up both folders, then run scripts/upgrade_roots.py from GitHub: plan first, and apply only when nothing says BLOCK. It joins the two halves and moves the old copies to a backup folder. Decide each BLOCK by hand using its reason.
 [*] [b]Backups and rollback[/b]: stop the server and back up the world and both folders, including the .migrated.txt receipts. Conflicting copies without a receipt, missing files or damaged data can block Steam identity checks or writes. Do not delete the new file to force a fallback. Before downgrading, reconcile new entries and restore the latest data to the old location with the matching world. If you run the older version again, reconcile changes before upgrading again. Migrate from a clean cache copy; a previous receipt prevents automatic merging.
 [/list]
 === ⚙️ For mod authors

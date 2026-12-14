@@ -256,6 +256,11 @@ return function(T)
         "a complete last row without a newline survives migration")
     local state = Q.Store.journal(nextDay, 3, function() return true end)
     T.check(Q.Store.append(state, {one}) == 0 and #T.files[new(nextDay)].lines == 3, "at the read limit the next write must not make the journal unreadable")
+    -- cut after the CR of CRLF: BufferedReader already ends the row there, a separator would add CR CR LF (an empty row)
+    T.files[new(dir .. "events-cr.json")] = { lines = { one, two .. "\r" }, eol = "\r\n", torn = true }
+    state = Q.Store.journal(dir .. "events-cr.json", 10, function() return true end)
+    T.check(state and state.separator == false, "a file cut after CR is not given an extra line break")
+    T.files[new(dir .. "events-cr.json")] = nil
     Q = boot({ [old(nextDay)] = file(one) })
     log = Q.EventLog
     T.unreadable[old(nextDay)] = true

@@ -380,7 +380,9 @@ local function tail(input, pos, lines, separator)
         if input:skipBytes(size - 1) ~= size - 1 then return nil end
         local last = input:read()
         if not last or last < 0 then return nil end
-        return size, last ~= 10
+        -- a file cut after the CR of a Windows line end already ends a line: writeln("") there would leave CR CR LF,
+        -- an empty row on the next read that refuses the whole journal
+        return size, last ~= 10 and last ~= 13
     end
     if size < pos then return false end
     if size == pos then return pos, 0 end

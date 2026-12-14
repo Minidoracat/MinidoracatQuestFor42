@@ -207,7 +207,7 @@ def whole_ok(name: str, data: bytes, where: str):
         if len(r) != 1 or not re.match(r"[ \t]*\[", r[0]):   # Hordes.lua marks: one line holding an array
             raise ValueError("not a one-line array")
         # D.str turns a \u escape above U+007F into its UTF-8 bytes, one char each: names would not compare as here
-        if re.search(r"\\u(?!00[0-7][0-9a-fA-F])", r[0]):
+        if any(m[1] and int(m[1], 16) > 0x7F for m in re.finditer(r"\\(?:u([0-9a-fA-F]{4})|.)", r[0])):
             raise ValueError("escaped non-ASCII text")
         users = set()
         for m in decode(r[0]):
@@ -275,11 +275,13 @@ def check_roots(legacy: Path, current: Path, *outs: Path):
     if legacy.resolve() == current.resolve() or legacy.samefile(current):
         sys.exit("--legacy and --current are the same directory")
     # both roots of ONE server in ONE Zomboid folder: a receipt vouches for the legacy rows, so they must be its own
+    # resolve() gives the on-disk spelling, so compare exactly: Prod and prod may be two servers
     lo, cu = legacy.resolve(), current.resolve()
-    names = lambda p, n: [os.path.normcase(x.name) for x in list(p.parents)[:n]]   # noqa: E731
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", cu.name) or os.path.normcase(lo.name) != os.path.normcase(cu.name) \
-            or names(lo, 2) != [os.path.normcase(x) for x in ("MinidoracatQuest", "Lua")] \
-            or names(cu, 3) != [os.path.normcase(x) for x in ("MinidoracatQuest", "minidoracatquestfor42", "mod_storage")] \
+    names = lambda p, n: [x.name for x in list(p.parents)[:n]]   # noqa: E731
+    key_ok = all(c in "_-" or ord(c) <= 0xFFFF and (c.islower() or c.isupper() or c.isdecimal()) for c in cu.name)   # Store.serverKey %w
+    if not cu.name or not key_ok or lo.name != cu.name \
+            or names(lo, 2) != ["MinidoracatQuest", "Lua"] \
+            or names(cu, 3) != ["MinidoracatQuest", "minidoracatquestfor42", "mod_storage"] \
             or not lo.parents[2].samefile(cu.parents[3]):
         sys.exit("--legacy and --current must be <Zomboid>/Lua/MinidoracatQuest/<server> and "
                  "<Zomboid>/mod_storage/minidoracatquestfor42/MinidoracatQuest/<server> of the same server")
@@ -364,9 +366,9 @@ def put(path: Path, data: bytes, like: Path):
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        shutil.copymode(like, tmp)
-        if hasattr(os, "chown"):   # POSIX: keep the group too, or the mode bits would open the file to another group
+        if hasattr(os, "chown"):   # POSIX: the target's group first, while mkstemp's owner-only bits still hold
             os.chown(tmp, -1, like.stat().st_gid)
+        shutil.copymode(like, tmp)
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):

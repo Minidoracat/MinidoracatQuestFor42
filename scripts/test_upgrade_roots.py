@@ -190,6 +190,40 @@ class UpgradeRoots(unittest.TestCase):
         self.put(self.new, "marks.json.migrated.txt", "MinidoracatQuest/srv/marks.json\t0\t0\n", 1000)
         self.blocked("would not read")   # Lua reads both names as the same two chars
 
+    def test_marks_with_a_literal_backslash_u(self):
+        mark = '{"u":"A\\\\user","key":"k","at":1,"x":1,"y":1,"z":0}'   # the name A\user, as strText writes it
+        self.put(self.old, "marks.json", "[]", 500)
+        self.put(self.new, "marks.json", "[" + mark + "]", 1000)
+        r, _, _ = self.plan()
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_server_names(self):
+        for old_name, new_name, ok in (("Café", "Café", True), ("Prod", "prod", False), ("a.b", "a.b", False)):
+            with self.subTest(old_name=old_name, new_name=new_name):
+                old, new = self.old.parent / old_name, self.new.parent / new_name
+                old.mkdir(); new.mkdir()
+                self.put(old, "identity.txt", A + "\n")
+                self.put(new, "identity.txt", C + "\n")
+                r = run("plan", "--legacy", old, "--current", new, "--out", self.tmp / ("p" + str(ok) + new_name))
+                self.assertEqual(r.returncode == 0, ok, r.stdout + r.stderr)
+                self.assertIn(r.returncode, (0, 1))   # ok, or refused before looking at any file
+
+    def test_journal_byte_limit(self):
+        old, new = b'{"t":1,"k":"\xe8\x80\x81"}', b'{"t":2,"k":"B"}\n'   # the old half lacks its newline: merge adds one
+        size = len(upgrade_roots.joined(old, new))
+        rec = receipt("srv", DAY, ['{"t":1,"k":"老"}']).encode()
+        saved = upgrade_roots.LIMIT["journal_bytes"]
+        self.addCleanup(upgrade_roots.LIMIT.__setitem__, "journal_bytes", saved)
+        for limit, ok in ((size + 1, True), (size, False)):
+            with self.subTest(limit=limit):
+                upgrade_roots.LIMIT["journal_bytes"] = limit
+                for check in (lambda: upgrade_roots.journal(DAY, old, new, {}),
+                              lambda: upgrade_roots.receipt_ok(self.new, DAY, rec, upgrade_roots.joined(old, new), old)):
+                    if ok:
+                        check()
+                    else:
+                        self.assertRaises(upgrade_roots.Block, check)
+
     def test_relative_current_and_quiet_diagnostics(self):
         self.put(self.old, DAY, '{"t":1,"k":"A"}\n')
         self.put(self.new, DAY, '{"t":1,"k":"A"}\n{"t":3,"k":"C"}\n')

@@ -220,20 +220,22 @@ class UpgradeRoots(unittest.TestCase):
         self.blocked("writers overlapped")
 
     def test_identity_shaped_like_a_live_server(self):
-        # 478 old rows (CRLF), then 0.10.0 on 42.23 writes a few rows into the new root: a known player logging in
-        # again (same name, same SteamID), a second name on that Steam account, and a new player
+        # 478 old rows (CRLF), then 0.10.0 on 42.23 writes 3 rows into the new root with no name in common
+        # (one of them a second name on an old player's Steam account), as on the live server 2026-12-15 00:19
         sids = [76561198000000032 + 64 * i for i in range(478)]
         self.put(self.old, "identity.txt", "".join(f"1\tbind\tu{i}\t{s}\tLOGIN\t{1000 + i}\r\n" for i, s in enumerate(sids)))
-        fresh = [f"1\tbind\tu5\t{sids[5]}\tLOGIN\t5000", f"1\tbind\talt5\t{sids[5]}\tNEWGAME\t5001",
-                 "1\tbind\tnewbie\t76561198999999968\tNEWGAME\t5002"]
-        self.put(self.new, "identity.txt", "".join(r + "\n" for r in fresh))
-        r, doc, out = self.plan()
-        self.assertEqual(r.returncode, 0, r.stdout)
-        item = {i["name"]: i for i in doc["items"]}["identity.txt"]
-        self.assertEqual((item["action"], item["rows"]), ("merge", [478, 3]))
-        merged = (out / "files" / "identity.txt").read_bytes().decode().splitlines()
-        self.assertEqual((len(merged), merged[-3:]), (481, fresh))
-        shutil.rmtree(self.tmp / "plan")
+        fresh = [f"1\tbind\talt5\t{sids[5]}\tNEWGAME\t5000", "1\tbind\tnewbie\t76561198999999968\tNEWGAME\t5001",
+                 "1\tbind\tnewbie2\t76561198999999904\tNEWGAME\t5002"]
+        relogin = f"1\tbind\tu5\t{sids[5]}\tLOGIN\t5003"   # a known player again: same name, same SteamID
+        for rows_new in (fresh, fresh + [relogin]):
+            self.put(self.new, "identity.txt", "".join(r + "\n" for r in rows_new))
+            r, doc, out = self.plan()
+            self.assertEqual(r.returncode, 0, r.stdout)
+            item = {i["name"]: i for i in doc["items"]}["identity.txt"]
+            self.assertEqual((item["action"], item["rows"]), ("merge", [478, len(rows_new)]))
+            merged = (out / "files" / "identity.txt").read_bytes().decode().splitlines()
+            self.assertEqual((len(merged), merged[-len(rows_new):]), (478 + len(rows_new), rows_new))
+            shutil.rmtree(self.tmp / "plan")
         # replay: the new root starts again from an old row (a copied or restored file) -> refuse
         self.put(self.new, "identity.txt", f"1\tbind\tu477\t{sids[477]}\tLOGIN\t1477\n" + "".join(r + "\n" for r in fresh))
         self.blocked("not later")

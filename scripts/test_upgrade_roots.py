@@ -198,15 +198,17 @@ class UpgradeRoots(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_server_names(self):
-        for old_name, new_name, ok in (("Café", "Café", True), ("Prod", "prod", False), ("a.b", "a.b", False)):
+        for i, (old_name, new_name, ok) in enumerate((("Café", "Café", True), ("ServerⅡº", "ServerⅡº", True), ("Prod", "prod", False))):
             with self.subTest(old_name=old_name, new_name=new_name):
                 old, new = self.old.parent / old_name, self.new.parent / new_name
                 old.mkdir(); new.mkdir()
                 self.put(old, "identity.txt", A + "\n")
                 self.put(new, "identity.txt", C + "\n")
-                r = run("plan", "--legacy", old, "--current", new, "--out", self.tmp / ("p" + str(ok) + new_name))
-                self.assertEqual(r.returncode == 0, ok, r.stdout + r.stderr)
-                self.assertIn(r.returncode, (0, 1))   # ok, or refused before looking at any file
+                r = run("plan", "--legacy", old, "--current", new, "--out", self.tmp / f"p{i}")
+                if ok:
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                else:
+                    self.assertIn("of the same server", r.stderr)
 
     def test_journal_byte_limit(self):
         old, new = b'{"t":1,"k":"\xe8\x80\x81"}', b'{"t":2,"k":"B"}\n'   # the old half lacks its newline: merge adds one

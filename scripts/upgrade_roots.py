@@ -275,11 +275,12 @@ def check_roots(legacy: Path, current: Path, *outs: Path):
     if legacy.resolve() == current.resolve() or legacy.samefile(current):
         sys.exit("--legacy and --current are the same directory")
     # both roots of ONE server in ONE Zomboid folder: a receipt vouches for the legacy rows, so they must be its own
-    # resolve() gives the on-disk spelling, so compare exactly: Prod and prod may be two servers
-    lo, cu = legacy.resolve(), current.resolve()
+    # resolve() gives the on-disk spelling, so compare exactly: Prod and prod may be two servers.
+    # The name is not checked against Store.serverKey's %w: Python and the game's Java disagree on some letters,
+    # and a folder the game never uses is never read, receipt or not.
+    lo, cu = legacy.resolve(strict=True), current.resolve(strict=True)
     names = lambda p, n: [x.name for x in list(p.parents)[:n]]   # noqa: E731
-    key_ok = all(c in "_-" or ord(c) <= 0xFFFF and (c.islower() or c.isupper() or c.isdecimal()) for c in cu.name)   # Store.serverKey %w
-    if not cu.name or not key_ok or lo.name != cu.name \
+    if lo.name != cu.name \
             or names(lo, 2) != ["MinidoracatQuest", "Lua"] \
             or names(cu, 3) != ["MinidoracatQuest", "minidoracatquestfor42", "mod_storage"] \
             or not lo.parents[2].samefile(cu.parents[3]):
@@ -428,6 +429,7 @@ def main() -> int:
     a.add_argument("--plan", required=True)
     a.add_argument("--backup", required=True)
     args = ap.parse_args()
+    sys.stdout.reconfigure(errors="backslashreplace")   # a path the console code page lacks must not fail apply after it wrote
     return plan(args) if args.cmd == "plan" else apply(args)
 
 

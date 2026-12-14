@@ -429,9 +429,9 @@ def main() -> int:
     a.add_argument("--plan", required=True)
     a.add_argument("--backup", required=True)
     args = ap.parse_args()
-    sys.stdout.reconfigure(errors="backslashreplace")   # a path the console code page lacks must not fail apply after it wrote
     return plan(args) if args.cmd == "plan" else apply(args)
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="backslashreplace")   # a path the console code page lacks must not fail apply after it wrote
     sys.exit(main())

@@ -1653,7 +1653,7 @@
   "IGUI_MQ_UI_ToastHordeTitle": "칭호 획득: %1",
   "IGUI_MQ_UI_TitleCondRank": "시즌 %1 포인트 %2",
   "IGUI_MQ_UI_TitleCondFirst": "시즌 %1 \"%2\" 순위 1위",
-  "IGUI_MQ_WhatsNew": "Steam 계정을 바꿔도 같은 서버 계정으로 로그인하면 퀘스트 진행 상황과 포인트가 유지됩니다.",
+  "IGUI_MQ_WhatsNew": "같은 서버 계정으로 퀘스트를 이어 가세요. 좀비 떼 칭호 2종 추가!",
   "IGUI_MQ_Code_PRICE_CHANGED": "서버 관리자가 방금 가격을 바꿨습니다. 화면에 새 가격이 표시되어 있으니 확인한 뒤 다시 시도하십시오.",
   "IGUI_MQ_Code_SHOP_OFF": "서버 관리자가 이 포인트 사용처를 껐습니다. 포인트는 차감되지 않았습니다.",
   "IGUI_MQ_Code_SHIELD_HELD": "이미 연속 달성 보호권이 있습니다. 사용된 뒤에 다시 구매할 수 있습니다.",

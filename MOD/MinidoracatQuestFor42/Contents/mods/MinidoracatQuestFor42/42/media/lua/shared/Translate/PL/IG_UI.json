@@ -1653,7 +1653,7 @@
   "IGUI_MQ_UI_ToastHordeTitle": "Zdobyto tytuł: %1",
   "IGUI_MQ_UI_TitleCondRank": "Sezon %1, punkty: %2",
   "IGUI_MQ_UI_TitleCondFirst": "Sezon %1: 1. miejsce w \"%2\"",
-  "IGUI_MQ_WhatsNew": "Zmiana konta Steam? Użyj tego samego loginu na serwerze, by zachować zadania i punkty.",
+  "IGUI_MQ_WhatsNew": "Zachowaj zadania z tym samym loginem. Dwa nowe tytuły za hordy.",
   "IGUI_MQ_Code_PRICE_CHANGED": "Właściciel serwera właśnie zmienił cenę. Ekran pokazuje już nową cenę; sprawdź ją i spróbuj ponownie.",
   "IGUI_MQ_Code_SHOP_OFF": "Właściciel serwera wyłączył ten sposób wydawania punktów. Nie pobrano punktów.",
   "IGUI_MQ_Code_SHIELD_HELD": "Masz już ochronę serii. Kolejną możesz kupić, gdy ta zostanie zużyta.",

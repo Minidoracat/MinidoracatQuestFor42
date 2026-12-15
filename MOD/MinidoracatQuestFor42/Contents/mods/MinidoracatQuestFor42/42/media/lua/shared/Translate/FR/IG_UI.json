@@ -1653,7 +1653,7 @@
   "IGUI_MQ_UI_ToastHordeTitle": "Titre obtenu : %1",
   "IGUI_MQ_UI_TitleCondRank": "Saison %1, points : %2",
   "IGUI_MQ_UI_TitleCondFirst": "Saison %1 : 1er du classement « %2 »",
-  "IGUI_MQ_WhatsNew": "Autre compte Steam ? Gardez vos quêtes et points avec le même identifiant du serveur.",
+  "IGUI_MQ_WhatsNew": "Même identifiant, mêmes quêtes. Deux nouveaux titres de horde à gagner.",
   "IGUI_MQ_Code_PRICE_CHANGED": "Le propriétaire du serveur vient de modifier le prix. L'écran affiche maintenant le nouveau prix ; vérifiez-le et réessayez.",
   "IGUI_MQ_Code_SHOP_OFF": "Le propriétaire du serveur a désactivé cet usage des points. Aucun point n'a été dépensé.",
   "IGUI_MQ_Code_SHIELD_HELD": "Vous avez déjà un bouclier de série. Vous pourrez en acheter un autre une fois celui-ci utilisé.",

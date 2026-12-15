@@ -1653,7 +1653,7 @@
   "IGUI_MQ_UI_ToastHordeTitle": "称号「%1」を獲得",
   "IGUI_MQ_UI_TitleCondRank": "シーズン%1のポイント%2",
   "IGUI_MQ_UI_TitleCondFirst": "シーズン%1「%2」ランキング1位",
-  "IGUI_MQ_WhatsNew": "Steamアカウントを変えても、同じサーバーアカウントでクエストの進行状況とポイントを引き継げます。",
+  "IGUI_MQ_WhatsNew": "同じサーバーアカウントでクエストを継続。大群を倒して新称号2つに挑戦！",
   "IGUI_MQ_Code_PRICE_CHANGED": "サーバー管理者が価格を変更しました。画面は新しい価格に更新されています。確認してから、もう一度お試しください。",
   "IGUI_MQ_Code_SHOP_OFF": "サーバー管理者がこのポイントの使い道を無効にしました。ポイントは消費されていません。",
   "IGUI_MQ_Code_SHIELD_HELD": "連続達成シールドはすでに持っています。使われた後に、また購入できます。",

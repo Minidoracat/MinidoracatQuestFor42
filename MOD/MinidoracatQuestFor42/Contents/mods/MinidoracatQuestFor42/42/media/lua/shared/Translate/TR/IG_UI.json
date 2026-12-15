@@ -1653,7 +1653,7 @@
   "IGUI_MQ_UI_ToastHordeTitle": "Unvan kazanıldı: %1",
   "IGUI_MQ_UI_TitleCondRank": "%1. sezon puanı: %2",
   "IGUI_MQ_UI_TitleCondFirst": "%1. sezon: \"%2\" tablosunda 1.",
-  "IGUI_MQ_WhatsNew": "Steam hesabın mı değişti? Sunucuda aynı adla giriş yap, görevlerin ve puanların kalsın.",
+  "IGUI_MQ_WhatsNew": "Aynı sunucu hesabıyla görevlerine devam et. Sürüler için iki yeni unvan.",
   "IGUI_MQ_Code_PRICE_CHANGED": "Sunucu sahibi fiyatı az önce değiştirdi. Ekranda artık yeni fiyat görünüyor; kontrol edip tekrar deneyin.",
   "IGUI_MQ_Code_SHOP_OFF": "Sunucu sahibi puanların bu kullanımını kapattı. Puan harcanmadı.",
   "IGUI_MQ_Code_SHIELD_HELD": "Zaten bir seri korumanız var. O kullanılınca yenisini alabilirsiniz.",

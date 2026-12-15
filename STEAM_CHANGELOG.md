@@ -1,13 +1,21 @@
 [h1]Minidoracat Quests & Achievements for B42 42.23.0-0.11.0[/h1]
 [i]2026-12-16[/i]
+
 [b]English summary[/b]
 [list]
 [*] Sign in with the same server username, including capitalization, to keep your quests, achievements and points after switching Steam accounts.
 [*] Update Economy alongside Quests to resume pending exchanges without spending points twice.
 [*] Back up your server before updating and do not reassign old usernames, as they retain access to existing progress.
+[*] Clear a horde with at least two players scoring above zero to earn Horde Vanguard for the highest kill score before the points cap, including ties.
+[*] Earn Stalwart by clearing a horde with at least 10 kills and a kill in every wave, even solo.
 [*] If the server cannot identify your login, the quest window now asks you to reconnect instead of showing a zero balance and a loading message.
 [/list]
 
+[h3]✨ 新增[/h3]
+[list]
+[*] [b]屍潮首席[/b]：清光屍潮後，至少 2 人的擊殺分數大於 0，就由套用積分上限前分數最高的人取得。並列第一都能拿。
+[*] [b]堅守者[/b]：清光屍潮，個人在同一場擊殺至少 10 隻屍潮殭屍，且每波至少擊殺 1 隻。單人也能挑戰。兩種稱號能同場取得，結算時離線也算，不影響積分分配與擊殺排名。
+[/list]
 
 [h3]🔄 變更[/h3]
 [list]

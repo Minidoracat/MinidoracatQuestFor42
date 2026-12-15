@@ -1653,7 +1653,7 @@
   "IGUI_MQ_UI_ToastHordeTitle": "Title earned: %1",
   "IGUI_MQ_UI_TitleCondRank": "Season %1 points: %2",
   "IGUI_MQ_UI_TitleCondFirst": "Season %1: #1 on \"%2\"",
-  "IGUI_MQ_WhatsNew": "Switched Steam accounts? Use the same server login to keep your quests and points.",
+  "IGUI_MQ_WhatsNew": "Keep your quests with the same server login. Earn two new horde titles.",
   "IGUI_MQ_Code_PRICE_CHANGED": "The server owner just changed the price. The screen now shows the new price; check it and try again.",
   "IGUI_MQ_Code_SHOP_OFF": "The server owner has turned this use of points off. No points were spent.",
   "IGUI_MQ_Code_SHIELD_HELD": "You already have a streak shield. You can buy another once it is used.",

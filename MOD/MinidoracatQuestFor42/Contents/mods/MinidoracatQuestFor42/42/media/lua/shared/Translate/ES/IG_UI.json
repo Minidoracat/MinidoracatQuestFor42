@@ -1653,7 +1653,7 @@
   "IGUI_MQ_UI_ToastHordeTitle": "Título conseguido: %1",
   "IGUI_MQ_UI_TitleCondRank": "Temporada %1, puntos: %2",
   "IGUI_MQ_UI_TitleCondFirst": "Temporada %1: n.º 1 en \"%2\"",
-  "IGUI_MQ_WhatsNew": "¿Otra cuenta de Steam? Usa el mismo usuario del servidor para conservar misiones y puntos.",
+  "IGUI_MQ_WhatsNew": "Conserva tus misiones con el mismo usuario. Hay dos títulos nuevos por hordas.",
   "IGUI_MQ_Code_PRICE_CHANGED": "El dueño del servidor acaba de cambiar el precio. La pantalla ya muestra el precio nuevo; revísalo y vuelve a intentarlo.",
   "IGUI_MQ_Code_SHOP_OFF": "El dueño del servidor desactivó este uso de los puntos. No se gastaron puntos.",
   "IGUI_MQ_Code_SHIELD_HELD": "Ya tienes un escudo de racha. Puedes comprar otro cuando se use.",

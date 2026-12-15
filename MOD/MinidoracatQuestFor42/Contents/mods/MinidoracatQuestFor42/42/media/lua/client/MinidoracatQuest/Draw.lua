@@ -464,7 +464,7 @@ function D.askSpend(page, ridKey, o, cmd, args)
         D.toast(getText("IGUI_MQ_UI_NeedFramework"), "")
         return
     end
-    page.UI.Dialog.show({ title = o.title, text = o.text, confirmText = o.confirm, cancelText = getText("UI_Cancel"),
+    C.showDialog(page.UI, { title = o.title, text = o.text, confirmText = o.confirm, cancelText = getText("UI_Cancel"),
         danger = o.danger == true, theme = page.theme, opaque = true,
         onResult = function(ok) if ok then MinidoracatQuest.Draw.sendAction(page, ridKey, cmd, args) end end })
 end
@@ -997,9 +997,10 @@ function B:banner(x, y, w, token, title, body, rightText, footH, chip)
     return y + h + D.GAP
 end
 
--- no state yet: "loading" line, or after the hello retries ran out an error line with a retry button.
--- Returns the y below
 function D.waiting(page, b, x, y, w)
+    if C.helloCode == "IDENTITY_UNVERIFIED" then
+        return b:para(x, y, D.codeText(C.helloCode), w, "errorText", nil)
+    end
     if C.helloCode ~= nil then y = b:para(x, y, D.codeText(C.helloCode), w, "errorText", nil) end
     if C.helloWaiting then
         b:tag(x, y, getText("IGUI_MQ_UI_Loading"), "textMuted")

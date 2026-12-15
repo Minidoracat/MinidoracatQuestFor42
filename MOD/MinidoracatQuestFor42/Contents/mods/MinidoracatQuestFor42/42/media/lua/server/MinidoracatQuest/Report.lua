@@ -179,6 +179,8 @@ local function visit(job, acc)
 end
 
 local function answer(w, now)
+    -- A report can finish after a role or login change.
+    if Q.Identity.principal(w.player) ~= w.user or not Q.Server.isAdmin(w.player) then return end
     local ok, data, c = pcall(w.build, now)
     local res
     if ok and data then
@@ -278,7 +280,7 @@ local function want(ctx, build)
         return true, data
     end
     if R.job == nil then R.start(ctx.now) end
-    R.waiters[#R.waiters + 1] = { player = ctx.player, requestId = ctx.requestId, op = ctx.op, build = build }
+    R.waiters[#R.waiters + 1] = { player = ctx.player, user = ctx.user, requestId = ctx.requestId, op = ctx.op, build = build }
     return true, Q.Server.LATER
 end
 

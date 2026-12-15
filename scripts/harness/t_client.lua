@@ -25,6 +25,19 @@ return function(T)
     T.advance(10000)
     T.tick(1)
     check(sentCount("hello") == 2, "no state 10 s after hello: asks again")
+    push("result", { command = "watch", ok = false, code = "IDENTITY_UNVERIFIED" })
+    T.fire("OnCreatePlayer", 0)
+    check(C.helloCode == "IDENTITY_UNVERIFIED" and not C.helloWaiting and sentCount("hello") == 2, "a respawn cannot clear a rejected session")
+    push("state", { user = "previous", admin = true })
+    push("records", { rows = { { stat = "previous", total = 1 } } })
+    push("delta", { unseen = 9 })
+    T.advance(70000)
+    T.tick(1)
+    check(C.helloCode == "IDENTITY_UNVERIFIED" and not C.helloWaiting and sentCount("hello") == 2 and C.state == nil and C.records == nil,
+        "a single watch refusal ends loading, retries and late pushes")
+    T.fire("OnGameStart")
+    T.tick(1)
+    check(C.helloCode == nil and C.helloWaiting, "reconnecting starts a clean handshake")
     push("state", { v = 1, user = "alice", now = T.now + 5000, unseen = 2, points = { season = 10, total = 20, balance = 30 },
         day = { quests = { { tid = "d_kill", prog = 1, target = 20, state = "active", pts = 15 },
             { tid = "d_craft", prog = 0, target = 5, state = "active", pts = 15 } }, swaps = 1, done = 0 },
@@ -33,9 +46,9 @@ return function(T)
         achv = {}, exchange = { available = true, enabled = true, rate = 2, perDay = 100, used = 30, min = 10 } })
     T.advance(20000)
     T.tick(1)
-    check(sentCount("hello") == 2 and C.skew == 5000, "state stops the retries; server clock skew kept")
+    check(sentCount("hello") == 3 and C.skew == 5000, "state stops the retries; server clock skew kept")
     T.fire("OnCreatePlayer", 0)
-    check(sentCount("hello") == 3, "respawn (OnCreatePlayer 0 after start) sends hello again")
+    check(sentCount("hello") == 4, "respawn (OnCreatePlayer 0 after start) sends hello again")
 
     T.section("client: delta merges into state")
     push("delta", { day = { [1] = { prog = 7 }, [2] = { prog = 5, state = "done" }, swaps = 0 },

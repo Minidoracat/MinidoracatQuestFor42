@@ -1094,10 +1094,9 @@ end
 -- the action ("Cancel this horde"); a required reason is said in the text, because the
 -- input has the focus when the dialog opens and a placeholder does not draw then (framework TextField)
 function A.ask(P, opts)
-    local UI = P.UI
     local text = opts.text
     if opts.required then text = text .. "\n\n" .. getText("IGUI_MQ_Admin_Reason") end
-    UI.Dialog.show({ title = opts.title, text = text, confirmText = opts.confirm or getText("UI_Ok"),
+    MQ.Client.showDialog(P.UI, { title = opts.title, text = text, confirmText = opts.confirm or getText("UI_Ok"),
         cancelText = opts.cancel or getText("UI_Cancel"), danger = opts.danger, theme = P.theme, opaque = true,
         input = opts.input,
         onResult = function(ok, typed)
@@ -1365,6 +1364,15 @@ function A.hide()
     if P == nil then return end
     if P.UI.Dropdown and P.UI.Dropdown.close then P.UI.Dropdown.close(P.root) end
     P.root:setVisible(false)
+end
+
+-- The draft, cached reports and pending callbacks belong to the previous login.
+function A.reset()
+    local P = A.instance
+    if P == nil then return end
+    A.hide()
+    P.host.parent:removeChild(P.root)
+    A.instance = nil
 end
 
 function A.resize(width, height)

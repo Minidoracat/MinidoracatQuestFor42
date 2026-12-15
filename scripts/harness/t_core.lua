@@ -235,29 +235,69 @@ return function(T)
     T.check(spA == "MinidoracatQuest/sp_Riverside_test/config.json" and spB ~= spA,
         "single player keeps config.json per save within the shared storage root")
 
-    T.section("identity")
-    local Q2 = boot({ steam = true })
-    local a1 = T.player({ name = "carol", sid = 76561198000000032 })
-    T.tick(11)
-    T.check(Q2.Identity.binding("carol") ~= nil, "login binding written")
-    local file = T.files["MinidoracatQuest/servertest/identity.txt"]
-    T.check(file and string.find(file.lines[1], "76561198000000032", 1, true) ~= nil, "binding stored as exact SteamID text")
-    T.disconnect(a1)
-    local fake = T.player({ name = "carol", sid = 76561198000000099 })
-    T.check(Q2.Identity.principal(fake) == nil, "SteamID mismatch has no principal")
-    r = T.cmd(fake, "hello", {})
-    T.check(r and r.code == CODE.IDENTITY_UNVERIFIED, "mismatched identity blocked")
-    local split = T.player({ name = "dave", num = 1 })
-    T.check(Q2.Identity.principal(split) == nil, "split-screen seat has no principal")
-    T.check(not Q2.Stats.add(fake, "t.count", 1), "stats refuse an unverified player")
-    local boundFile = T.deepcopy(T.files)
-    boot({ steam = true, keepFiles = true, beforeStart = function() end })
-    T.check(MinidoracatQuest.Identity.binding("carol") ~= nil, "binding survives restart")
-    T.files = boundFile
-    T.unreadable["MinidoracatQuest/servertest/identity.txt"] = true
-    MinidoracatQuest.Identity.load()
-    T.check(MinidoracatQuest.Identity.principal(T.player({ name = "erin", sid = 76561198000000005 })) == nil,
-        "unreadable identity file fails closed in Steam mode")
+    T.section("identity: login survives a Steam change, respawn and restart")
+    do
+        local path = DIR .. "identity.txt"
+        local Q2 = boot({ steam = true })
+        local p = T.player { name = "Carol", admin = true, sid = 76561198000000032 }
+        T.cmd(p, "hello")
+        local acc = Q2.Store.account("Carol", false)
+        Q2.Points.award(acc, "Carol", 90, "admin")
+        acc.unseen, acc.day.swaps = 4, 0
+        Q2.Store.grantTitle(acc, "kills_melee_4", "a:kills_melee:4")
+        T.check(not T.files[path], "new accounts do not create a separate binding")
+        T.files[path] = { lines = { "1\tbind\tCarol\t76561198000000032\tLOGIN\t100" } }
+        Q2 = boot({ steam = true, keepGmd = true, keepFiles = true })
+        local other = T.player { name = "Carol", oid = p.oid, sid = 76561198000000288 }
+        T.cmd(other, "hello")
+        local st = T.lastOf(other, "state")
+        T.check(st and st.user == "Carol" and st.points.balance == 90 and st.day.swaps == 0 and st.unseen == 4
+            and st.titleSrc.kills_melee_4 == "a:kills_melee:4", "same login, different Steam: points, quests, titles and unread survive")
+        T.check(not st.admin and T.cmd(other, "admin", {op = "cfg.get"}).code == CODE.FORBIDDEN,
+            "an old admin's account progress does not grant the old admin role")
+        T.check(T.cmd(other, "seen").ok and Q2.Store.account("Carol", false).unseen == 0, "the login can acknowledge its own notices")
+        other.dead = true
+        T.disconnect(other)
+        local nextLife = T.player { name = "Carol", oid = other.oid, sid = other.sid }
+        T.clearOutbox(nextLife)
+        T.advance(1200)
+        T.cmd(nextLife, "hello")
+        T.check(T.lastOf(nextLife, "state").points.balance == 90, "new player object after death keeps this login")
+        T.disconnect(nextLife)
+        local lower = T.player { name = "carol", oid = nextLife.oid, sid = other.sid }
+        T.cmd(lower, "hello")
+        T.check(T.lastOf(lower, "state").points.balance == 0 and Q2.Store.account("Carol", false).points.balance == 90,
+            "reused seat and same Steam do not combine two distinct login keys")
+        lower.name = "Changed"
+        T.check(T.cmd(lower, "hello").code == CODE.IDENTITY_UNVERIFIED and not Q2.Store.account("Changed", false)
+            and not Q2.Stats.add(lower, "t.count", 1), "a changed name on one object cannot read or earn")
+        lower.name = "carol"
+        T.tick(12)
+        T.check(not Q2.Identity.principal(lower), "a rejected session stays closed until the player reconnects")
+        T.disconnect(lower)
+        local reconnect = T.player { name = "carol", oid = lower.oid }
+        T.check(Q2.Identity.principal(reconnect) == "carol", "a new player on the same seat has no stale refusal")
+        local bob = T.player { name = "Bob", oid = 1 }
+        T.cmd(bob, "hello")
+        local joining = T.player { name = "Bob", oid = 1, offline = true }
+        T.check(not Q2.Identity.principal(joining) and not Q2.Stats.max(joining, "t.max", 5)
+            and Q2.Stats.max(bob, "t.max", 1), "creation levels cannot advance a real Bob, even with the same online ID")
+        for i = 1, 3 do
+            local split = T.player { name = "seat" .. i, num = i }
+            T.check(T.cmd(split, "hello").code == CODE.IDENTITY_UNVERIFIED and not Q2.Store.account(split.name, false),
+                "secondary seat " .. i .. " cannot open an account")
+        end
+        local animal = T.player { name = "animal" }
+        function animal:isAnimal() return true end
+        T.check(not Q2.Identity.principal(animal), "animal is not a player login")
+        for _, name in ipairs({ "", "   ", "bad\tname", string.rep("x", 65) }) do
+            T.check(not Q2.Identity.principal(T.player { name = name }), "empty or malformed login is not an account")
+        end
+        Q2 = boot({ keepGmd = true })
+        local noFile = T.player { name = "Carol" }
+        T.cmd(noFile, "hello")
+        T.check(T.lastOf(noFile, "state").points.balance == 90 and not T.files[path], "old save with no identity file keeps its points")
+    end
 
     T.section("stats: scopes, ceiling, lazy season")
     Q = boot({})

@@ -2,7 +2,6 @@
 return function(T)
     local root, dir = "mod_storage/minidoracatquestfor42/", "MinidoracatQuest/servertest/"
     local id, cfg = dir .. "identity.txt", dir .. "config.json"
-    local sid = 76561198000000032.0
     local a, b = "1\tbind\tAda\t76561198000000032\tLOGIN\t100", "1\tbind\tBo\t76561198000000096\tNEWGAME\t200"
     local function file(...) return { lines = {...}, eol = "\r\n" } end
     local function old(path) return "Lua/" .. path end
@@ -77,16 +76,10 @@ return function(T)
             if setup then setup() end
         end }
     end
-    T.section("files: old-only, two restarts, private identity and settings")
+    T.section("files: old-only, two restarts, settings and events")
     local config = '{ "exchange": { "perDay": 7 } }'
     local Q = boot({ [old(id)] = file(a,b), [old(cfg)] = file(config) })
-    local function login(name, steam)
-        local p = T.player { name = name, sid = steam }
-        Q.Identity.onNewGame(p)
-        return Q.Identity.principal(p)
-    end
     local rev = Q.Store.root().config.rev
-    T.check(login("Cyd", sid+128) == "Cyd" and login("Cyd", sid+128) == "Cyd", "new binding verified; retry idempotent")
     local log = Q.EventLog
     log.write("points", "Ada", { ref = "C", n = 1 })
     local ev = dir .. "events-" .. log.buffer[1].day .. ".json"
@@ -95,14 +88,9 @@ return function(T)
     T.check(log.flush() and #T.files[new(ev)].lines == 4, "same day: A, B, settings event and C")
     for i = 1, 2 do
         Q = boot()
-        T.check(login("Ada", sid) == "Ada" and login("Bo", sid+64) == "Bo" and login("Cyd", sid+128) == "Cyd"
-            and not login("Ada", sid+64) and not login("Bo", sid+128), "restart " .. i .. ": each name accepts only its own SID")
-        local fake = T.player { name = "Ada", sid = sid+64 }
-        T.check(T.cmd(fake, "hello", {}).code == "IDENTITY_UNVERIFIED" and not Q.Stats.add(fake, "mech.repair", 1), "impersonation cannot reach account stats")
         T.check(Q.Store.root().config.rev == rev and Q.Config.get().exchange.perDay == 7
             and T.files[new(cfg)].lines[1] == config, "migration and restarts do not churn config revisions")
-        local rows = T.files[new(id)].lines
-        T.check(#rows == 3 and rows[1] == a and rows[2] == b and #T.files[old(id)].lines == 2, "exactly three rows; old bindings untouched")
+        T.check(not T.files[new(id)] and #T.files[old(id)].lines == 2, "the retired journal stays in its original location")
         Q.EventLog.write("points", "Ada", { ref = "restart" .. i })
         T.check(Q.EventLog.flush() and #T.files[new(ev)].lines == 4+i and #T.files[old(ev)].lines == 2,
             "one more event per boot, no merge of the old copy")
@@ -123,53 +111,22 @@ return function(T)
     T.check(Q.Config.file.status.why == "json" and Q.Config.get().exchange.perDay == 8, "an array must not reset the settings")
     T.files[new(cfg)] = nil; poll()
     T.check(Q.Config.file.status.why == "read" and Q.Config.get().exchange.perDay == 8 and not T.files[new(cfg)], "a missing migrated file cannot resurrect old overrides")
-    local intact = T.deepcopy(T.files)
-    T.files[new(id)].lines[1] = b
-    Q = boot()
-    T.check(not login("Ada", sid+64) and Q.Identity.privateUnreadable, "receipt rejects a changed historical prefix")
-    T.files = intact; T.files[new(id)] = nil; Q = boot()
-    T.check(not login("Cyd", sid+64) and not T.files[new(id)], "missing migrated file cannot rebind newer names")
-
     T.section("files: unsafe input and incomplete adoption")
-    for _, files in ipairs({ { [old(id)] = file() }, { [new(id)] = file() }, { [old(id)] = file(a, "bad") },
-        { [old(id)] = file(a,b), [new(id)] = file(a) }, { [old(id)] = file(a), [new(id)] = file(b) },
-        { [old(id)] = file(a,b), [new(id)] = file() }, { [new(id)] = file(a,a:gsub("000032", "000096", 1):sub(1)) },
-        { [new(id)] = file(a), [new(id .. ".migrated.txt")] = file("torn") } }) do
-        local original = files[new(id)] and table.concat(files[new(id)].lines, "\n")
-        Q = boot(files)
-        T.check(Q.Identity.privateUnreadable and not login("X", sid+64) and not Q.Identity.binding("Ada")
-            and (T.files[new(id)] and table.concat(T.files[new(id)].lines, "\n")) == original, "empty, conflicting or malformed identity data stays untouched")
+    for _, f in ipairs({ { interrupt = ev }, { unknown = "cache/" .. new(ev) }, { truncate = ev } }) do
+        fault = f
+        Q = boot({ [old(ev)] = file(one, two) })
+        Q.EventLog.write("points", "Ada", {})
+        T.check(not Q.EventLog.flush() and not T.files[new(ev .. ".migrated.txt")], "a partial or unknown journal is not adopted")
     end
-    fault.decode = id
-    Q = boot({ [old(id)] = file(a,(b:gsub("Bo", "B\255"))) })
-    T.check(not login("Bo", sid) and not T.files[new(id)], "a replacement character from decoder damage locks the whole table")
-    local literal = "B\239\191\189"
-    Q = boot({ [old(id)] = file(a,(b:gsub("Bo", literal))) })
-    T.check(Q.Identity.binding(literal) and not login(literal, sid), "an actual UTF-8 replacement character retains its binding")
+    fault = { decode = ev }
+    Q = boot({ [old(ev)] = file(one, (two:gsub("B", "B\255"))) })
+    Q.EventLog.write("points", "Ada", {})
+    T.check(not Q.EventLog.flush() and not T.files[new(ev)], "invalid event bytes are not silently replaced")
     fault = {}
-    local oldPolicy = isValidUserName
-    isValidUserName = function(name) return name ~= "Ada" and oldPolicy(name) end
-    Q = boot({ [old(id)] = file(a,b) })
-    T.check(login("Bo", sid+64) == "Bo" and not login("Ada", sid+64) and Q.Identity.binding("Ada"),
-        "a changed username policy cannot invalidate historical names")
-    isValidUserName = oldPolicy
-    Q.Identity.journal.max = 2
-    T.check(not login("New", sid+128) and login("Ada", sid) == "Ada" and #T.files[new(id)].lines == 2,
-        "a full journal refuses additions, not verified players")
-    fault.interrupt = id; Q = boot({ [old(id)] = file(a,b) })
-    T.check(not login("Bo", sid) and not T.files[new(id)], "zero return values midway are not EOF; do not copy a prefix")
-    fault = {}
-    fault.unknown = "cache/" .. new(id); Q = boot({})
-    T.check(not login("X", sid) and not T.files[new(id)], "unknown presence is not absence")
-    fault = {}; Q = boot({ [old(id)] = file(a,b) }, function() T.unreadable[old(id)] = true end)
-    T.check(not login("X", sid) and not T.files[new(id)], "unreadable old history is not shadowed")
-    fault.truncate = id; Q = boot({ [old(id)] = file(a,b) }); fault = {}
-    T.check(not login("X", sid) and #T.files[new(id)].lines == 1 and not T.files[new(id .. ".migrated.txt")], "partial copy earns no receipt")
-    Q = boot(); T.check(not login("Bo", sid), "even a valid-looking partial copy stays locked after reboot")
     Q = boot({ [old(cfg)] = file(config) }, function() T.unreadable[old(cfg)] = true end)
     T.check(Q.Config.file.status.legacy and Q.Config.file.status.why == "read" and not T.files[new(cfg)],
         "an unreadable old file points to the old repair location")
-    Q = boot({ [new(id)] = file(a), [old(cfg)] = file("{") })
+    Q = boot({ [old(cfg)] = file("{") })
     T.check(Q.Config.file.status.legacy and not T.files[new(cfg)], "invalid old settings stay at the repair location")
     local applied, change = Q.Config.apply({ { op = "set", path = "exchange.min", value = 12 } }, "test", "admin")
     local status = Q.Config.file.status
@@ -180,10 +137,7 @@ return function(T)
     T.check(undone and Q.Config.file.status.line == 1 and not T.files[new(cfg)], "undo preserves the repair hint too")
     T.files[old(cfg)] = file(config); poll()
     T.check(Q.Config.file.status.ok and T.files[new(cfg)].lines[1] == config, "repair by owner then adopt")
-    T.check(Q.Store.readLines(id, 0) == false, "an extra row is an error, not a prefix")
-    fault.limit = 0
-    T.check(not login("Bob", sid+64) and not Q.Identity.binding("Bob") and login("Ada", sid) == "Ada", "silent append does not grant a name")
-    fault = {}; T.check(login("Bob", sid+64) == "Bob" and #T.files[new(id)].lines == 2, "retry after zero rows")
+    T.check(Q.Store.readLines(cfg, 0) == false, "an extra row is an error, not a prefix")
     Q = boot({ [old(cfg)] = file(config), [new(cfg)] = file("{}") })
     Q.Config.apply({ { op = "set", path = "exchange.min", value = 12 } }, "test", "admin")
     T.check(Q.Config.file.status.conflict and Q.Config.file.status.why == "read" and T.files[new(cfg)].lines[1] == "{}",
@@ -308,8 +262,7 @@ return function(T)
         [new(marks)] = file("[]"), [old(seq1)] = file("60"), [new(seq2)] = file("61") })
     local before = snapshot()
     for i = 1, 2 do
-        T.check(Q.Identity.privateUnreadable and not login("Ada", sid) and not login("Cyd", sid+128) and not login("Dee", sid+192),
-            "boot " .. i .. ": same-name identity in both roots blocks Steam access instead of trusting either half")
+        T.check(Q.Identity.principal(T.player { name = "Ada" }) == "Ada", "two conflicting legacy identity files do not block login")
         Q.EventLog.write("points", "Ada", { ref = "held" .. i })
         T.check(not Q.EventLog.flush() and #Q.EventLog.buffer >= 1, "boot " .. i .. ": the day's events wait in memory")
         Q.Hordes.markDeath("Bob", T.player { name = "Bob" })
@@ -319,14 +272,10 @@ return function(T)
     end
     T.check(plan().id == 62, "horde ids continue from the higher slot when each root holds a different one")
     local merged = T.deepcopy(T.files)   -- what scripts/upgrade_roots.py plan + apply leave behind
-    merged[new(id)], merged[old(id)] = file(a, b, c), nil
     merged[new(evDay)], merged[old(evDay)] = file(one, two, three), nil
     merged[old(cfg)], merged[old(marks)] = nil, nil
     Q = boot(merged)
     for i = 1, 2 do
-        T.check(not Q.Identity.privateUnreadable and login("Ada", sid) == "Ada" and login("Bo", sid+64) == "Bo"
-            and login("Cyd", sid+128) == "Cyd" and not login("Ada", sid+128) and not login("Cyd", sid),
-            "merged boot " .. i .. ": bindings from before and after the engine update both hold")
         Q.EventLog.write("points", "Ada", { ref = "merged" .. i })
         local had, queued = #T.files[new(evDay)].lines, #Q.EventLog.buffer
         T.check(Q.EventLog.flush() and #T.files[new(evDay)].lines == had + queued and T.files[new(evDay)].lines[3] == three,
@@ -334,6 +283,6 @@ return function(T)
         T.check(Q.Config.file.status.ok and Q.Config.get().exchange.perDay == 9, "merged boot " .. i .. ": newest settings apply")
         Q = boot()
     end
-    T.check(login("Dee", sid+192) == "Dee" and #T.files[new(id)].lines == 4, "new players bind after the merge")
+    T.check(#T.files[new(id)].lines == 1 and #T.files[old(id)].lines == 2, "neither retired journal was rewritten")
     getModStorage, getMyDocumentFolder, fileExists = origStorage, origCache, origExists
 end

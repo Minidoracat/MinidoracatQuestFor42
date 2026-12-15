@@ -35,7 +35,7 @@ return function(T)
 
     section("day counters", function()
         local credits = {}
-        local fake = { v1 = { API_MAJOR = 1, API_REVISION = 1, registerSource = function()
+        local fake = { v1 = { API_MAJOR = 1, API_REVISION = 1, CAPABILITIES = { loginNameOnly = true }, registerSource = function()
             return { credit = function(_, _, n) credits[#credits + 1] = n return { ok = true } end }
         end } }
         local Q = boot({ economy = fake })
@@ -167,6 +167,22 @@ return function(T)
         T.check(r and r.ok == false and r.code == "FILE_ERROR", "a write that does not read back fails")
     end)
 
+    section("delayed reply follows the original recipient", function()
+        for _, reason in ipairs({ "role", "login", "disconnect" }) do
+            local Q = boot()
+            local a = T.player{ name = "reviewer", admin = true }
+            cmd(a, "hello")
+            admin(a, "report.get", { days = 7 })
+            T.check(Q.Report.job ~= nil, "report started before " .. reason)
+            if reason == "role" then a.admin = false
+            elseif reason == "login" then a.name = "different"
+            else T.disconnect(a) end
+            T.tick(18)
+            T.check(Q.Report.job == nil and not T.lastOf(a, "admin") and not T.lastOf({ name = "reviewer" }, "admin"),
+                "no report delivered after " .. reason)
+        end
+    end)
+
     section("balance: swaps left out, weekly only for ended weeks, minGiven", function()
         local Q = boot()
         local a = T.player{ name = "alice", admin = true }
@@ -199,7 +215,7 @@ return function(T)
     end)
 
     section("exchange estimate: last 7 calendar days, zero days included", function()
-        local fake = { v1 = { API_MAJOR = 1, API_REVISION = 1, registerSource = function()
+        local fake = { v1 = { API_MAJOR = 1, API_REVISION = 1, CAPABILITIES = { loginNameOnly = true }, registerSource = function()
             return { credit = function() return { ok = true } end }
         end } }
         local Q = boot({ economy = fake })

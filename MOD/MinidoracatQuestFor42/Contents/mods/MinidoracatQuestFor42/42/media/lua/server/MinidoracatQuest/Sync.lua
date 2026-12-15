@@ -1,6 +1,6 @@
 -- MinidoracatQuest/Sync.lua: state / catalog / delta payloads and throttled pushes (docs/ARCHITECTURE.md 5.6, 6.3).
 -- Systems-owned state parts (day, week, goal, streak, newbie, season, exchange, events, hordes) come from providers:
--- Sync.provider(part, fn) with fn(acc, user, now) -> value; parts without a provider are left out.
+-- Sync.provider(part, fn) with fn(acc, user, now, admin) -> value; parts without a provider are left out.
 -- Pushes: players with the window open (watch) get at most one delta per second; parts other than
 -- day/week/goal/points/unseen/trk/pins/hordes send a full state. Players with only the tracker panel on (track) get
 -- the progress of what they pinned in the same deltas (day/week lists with a pinned slot, trk for pinned achievements,
@@ -46,19 +46,14 @@ function Y.provider(part, fn)
     Y.providers[part] = fn
 end
 
-local function adminOf(user)
-    local p = Q.Net.playerOf(user)
-    return p ~= nil and Q.Server ~= nil and Q.Server.isAdmin(p)
-end
-
-function Y.state(user, acc)
+function Y.state(user, acc, player)
     local K = Q.Clock
     local now = K.now()
     local titles = {}
     for id, on in pairs(acc.titles or {}) do if on then titles[#titles + 1] = id end end
     U.sort(titles, function(a, b) return a < b end)
     local st = {
-        v = 1, user = user, admin = adminOf(user), now = now,
+        v = 1, user = user, admin = player ~= nil and Q.Server ~= nil and Q.Server.isAdmin(player), now = now,
         dayKey = K.dayKey(now), resetAt = K.nextResetMs(now), weekKey = K.weekKey(now), weekResetAt = K.weekResetMs(now),
         points = { season = acc.points.season, total = acc.points.total, balance = acc.points.balance },
         achv = acc.achv, titles = titles, titleAt = acc.titleAt, titleSrc = acc.titleSrc, title = acc.title, prefs = acc.prefs,
@@ -72,7 +67,7 @@ function Y.state(user, acc)
     for _, part in ipairs(Y.PARTS) do
         local fn = Y.providers[part]
         if fn then
-            local ok, v = pcall(fn, acc, user, now)
+            local ok, v = pcall(fn, acc, user, now, st.admin)
             if ok then st[part] = v
             else Q.Audit.throttled("PROVIDER|" .. part, 60000, "INTERNAL", { detail = part .. ": " .. tostring(v) }, now) end
         end
@@ -245,8 +240,9 @@ local function push(user, parts, player)
         end
     end
     if full then
-        Y.sentUnseen[user] = unseen
-        Q.Net.send(player, "state", Y.state(user, acc))
+        local state = Y.state(user, acc, player)
+        Y.sentUnseen[user] = state.unseen
+        Q.Net.send(player, "state", state)
         return
     end
     local d = { unseen = unseen }
@@ -279,7 +275,7 @@ local function push(user, parts, player)
         end
     end
     if parts.contracts and Y.providers.contracts then
-        local ok, v = pcall(Y.providers.contracts, acc, user, Q.Clock.now())
+        local ok, v = pcall(Y.providers.contracts, acc, user, Q.Clock.now(), Q.Server.isAdmin(player))
         if ok then
             d.contracts = v
             any = true

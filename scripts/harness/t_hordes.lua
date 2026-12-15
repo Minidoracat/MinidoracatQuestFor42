@@ -2424,7 +2424,7 @@ return function(T)
         T.check(v.size == 0 and v.mix == nil and v.pool == nil and v.perZombie == nil and v.split == nil and v.mine == 0
             and v.got == 0 and v.wave == 1 and v.waves == 1 and #v.kinds == 2 and v.x == SPOT.x and v.startMs == cur.startMs,
             "the view: spot, kinds and waves, no count before the spawn")
-        T.check(Q.Sync.state("bob", Q.Store.account("bob", false)).hordes.cur.id == cur.id, "full state carries it")
+        T.check(Q.Sync.state("bob", Q.Store.account("bob", false), bob).hordes.cur.id == cur.id, "full state carries it")
 
         near(alice)
         T.now = cur.startMs

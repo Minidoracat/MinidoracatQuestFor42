@@ -19,6 +19,9 @@ return function(T)
     function Base:setVisible(v) self.visible = v end
     function Base:isVisible() return self.visible ~= false end
     function Base:addChild(c) self.children = self.children or {}; self.children[#self.children + 1] = c; c.parent = self end
+    function Base:removeChild(c)
+        for i, item in ipairs(self.children) do if item == c then table.remove(self.children, i); return end end
+    end
     function Base:setYScroll(y) self.yscroll = y end
     function Base:getYScroll() return self.yscroll or 0 end
     function Base:setTooltip(s) self.tooltip = s end
@@ -71,7 +74,10 @@ return function(T)
         -- the framework ScrollPanel: Draw.reveal finds it by _scrollPanel up the parents
         ScrollPanel = { new = widget({ contentWidth = function(self) return self.width - 12 end, _scrollPanel = true,
             scrollTo = function(self, el) self.scrolledTo = el end }) },
-        Dialog = { show = function(opts) dialogs[#dialogs + 1] = opts end },
+        Dialog = {
+            show = function(opts) dialogs[#dialogs + 1] = opts; return opts end,
+            close = function(d, ok) d.closed = true; d.onResult(ok) end,
+        },
     }
     -- every token reads white; .token tells which one a label was given
     local colors = setmetatable({}, { __index = function(_, k) return { r = 1, g = 1, b = 1, a = 1, token = k } end })
@@ -457,7 +463,18 @@ return function(T)
     A.layout(P)
     T.check(not ecButton("exchange", "ecsrc"), "an economy client before rev 7: no button")
     MinidoracatEconomy.v1.Client.API_REVISION = 7
+    local xd = P.pages.exchange.data
+    xd.ecAvailable, xd.ecOutdated = false, true
     A.layout(P)
+    T.check(pool("exchange").noec.lines[1] == "IGUI_MQ_Admin_EconomyUpdate" and not ecButton("exchange", "ecsrc"),
+        "an outdated economy needs an update, not an integration cap change")
+    A.select(P, "basic")
+    T.check(pool("basic").s4x.lines[1] == "IGUI_MQ_Admin_EconomyUpdate", "Basic: an old economy requires an update")
+    xd.ecOutdated = nil
+    A.layout(P)
+    T.check(pool("basic").s4x.lines[1] == "IGUI_MQ_Admin_NoEconomy", "Basic: a missing economy is not an old economy")
+    xd.ecAvailable = true
+    A.select(P, "exchange")
     press("exchange", "ecsrc")
     T.check(#asked == 1 and asked[1] == "MinidoracatQuestFor42", "the button asks the economy client for this mod's source")
     openOk, openErr = false, "forbidden"
@@ -641,8 +658,13 @@ return function(T)
     T.check(not T.printed("admin layout"), "no layout error during the flows")
     Flow.finish = finish
     T.check(#unclosed == 0, "every list box opened in a layout was closed: " .. table.concat(unclosed, ", "))
-    A.hide()
-
-    A.instance = nil
+    P.waits["report.get"] = true
+    local confirmed = false
+    A.ask(P, { title = "Revoke", text = "old account", onOk = function() confirmed = true end })
+    local prompt = dialogs[#dialogs]
+    Q.Client.receive("result", { command = "watch", ok = false, code = "IDENTITY_UNVERIFIED" })
+    T.check(prompt.closed and not confirmed, "a refusal cancels the old account confirmation without applying it")
+    T.check(not A.instance and not P.root:isVisible() and #parent.children == 0,
+        "a login refusal discards the admin view, outstanding requests and cached reports")
     for k, v in pairs(saved) do _G[k] = v end
 end

@@ -5,16 +5,16 @@
 """42.23 升級前合併兩個私檔根：舊版 Quest 已經在 42.23 上跑過時用。
 
 舊版（42.22.2-0.10.0 以前）在 42.23 上用 getFileWriter，會把同名檔寫進
-mod_storage 根：追加檔（identity.txt、events-*.json）只剩升級後的幾列，
+mod_storage 根：事件檔（events-*.json）只剩升級後的幾列，
 整檔（config.json、marks.json、horde-seq-*.txt）是升級後的新內容。新版遇到
-兩根同名、沒有收據的檔一律拒用，所以要先停服、用本工具合併。
+兩根同名、沒有收據的使用中檔案會拒用，所以要先停服合併。舊 identity.txt 和它的收據留在原地，不再讀寫。
 
 用法（伺服器停著、兩根都已備份；用擁有現根檔案的帳號執行）：
     uv run scripts/upgrade_roots.py plan --legacy <Zomboid/Lua/MinidoracatQuest/<伺服器名>>
         --current <Zomboid/mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器名>> --out <新目錄>
     uv run scripts/upgrade_roots.py apply --plan <out>/plan.json --backup <新目錄>
 
-plan 只讀兩根、只寫 --out（plan.json 與 files/ 下的合併結果，含私密綁定，別外流）。
+plan 只讀兩根、只寫 --out（plan.json 與 files/ 下的合併結果，含玩家紀錄，別外流）。
 退出碼：0＝全部可自動處理，2＝有 BLOCK（看 plan.json 的 reason，人工處理後重跑 plan）。
 apply 先照兩根現況重算一次，和 plan.json 逐項一致才動手。舊根一個位元組都不動（留作凍結備份，
 和新版自己轉存時一樣）；現根被改寫的檔先複製到 <backup>/current/，再換成合併檔，最後寫新版認得的
@@ -38,20 +38,15 @@ from pathlib import Path
 OUTPUTS = re.compile(r"(defaults\.json|status\.json|report-[0-9]{4}-[0-9]{2}-[0-9]{2}\.json)", re.ASCII)
 EVENTS = re.compile(r"events-[0-9]{8}\.json", re.ASCII)
 SEQ = re.compile(r"horde-seq-[12]\.txt", re.ASCII)
-IDENTITY = re.compile(r"1\tbind\t([^\t]+)\t([0-9]+)\t([^\t]+)\t([0-9]+)", re.ASCII)   # Identity.lua applyLine
 RECEIPT = ".migrated.txt"
-# Identity.lua I.load, EventLog.lua flush, Config.lua fileRead, Hordes.lua marks, Contract.lua LIMIT
-LIMIT = {"identity": 200000, "events": 1000000, "config_lines": 100000, "bytes": 1000000, "depth": 16, "name": 64,
+# EventLog.lua flush, Config.lua fileRead, Hordes.lua marks, Contract.lua LIMIT
+LIMIT = {"events": 1000000, "config_lines": 100000, "bytes": 1000000, "depth": 16,
          "journal_bytes": 2147483647}   # Store.tail refuses a journal of this size
 SEQ_MAX = 4294967295   # Hordes.plan refuses ids from here on
 
 
 class Block(Exception):
     pass
-
-
-def units(s: str) -> int:
-    return len(s.encode("utf-16-le")) // 2   # Kahlua strings are Java strings: # counts UTF-16 units
 
 
 def number(text: str) -> float:
@@ -127,21 +122,6 @@ def joined(old: bytes, new: bytes) -> bytes:
     return old + new
 
 
-def identity_check():
-    seen = {}
-
-    def check(line, where):
-        m = IDENTITY.fullmatch(line)
-        if not m or units(m[1]) > LIMIT["name"] or re.search(r"[\x00-\x1f\x7f-\x9f]", m[1]) \
-                or len(m[2]) > 19 or int(m[2]) <= 0 or len(m[4]) > 300:
-            raise Block(f"{where}: malformed identity row")
-        sid = float(int(m[2]))   # the server keeps SteamIDs as doubles
-        if seen.setdefault(m[1], sid) != sid:
-            raise Block(f"{where}: a name bound to two SteamIDs")
-        return number(m[4])
-    return check
-
-
 def event_check(line, where):
     try:
         e = decode(line)
@@ -152,13 +132,8 @@ def event_check(line, where):
     return e["t"]
 
 
-def checker(name):
-    return (identity_check(), "identity") if name == "identity.txt" else (event_check, "events")
-
-
 def journal(name: str, old: bytes, new: bytes, stamp):
     """Both halves valid and non-empty, every new row strictly later than every old row, merged count in limit."""
-    check, kind = checker(name)
     halves = []
     for root, data in (("legacy", old), ("current", new)):
         r = rows(data, f"{root} {name}")
@@ -168,14 +143,14 @@ def journal(name: str, old: bytes, new: bytes, stamp):
     last_old = None
     for half, (root, r) in enumerate(zip(("legacy", "current"), halves)):
         for i, line in enumerate(r, 1):
-            t = check(line, f"{root} {name} line {i}")
+            t = event_check(line, f"{root} {name} line {i}")
             if half == 0:
                 last_old = t if last_old is None else max(last_old, t)
             elif t <= last_old:
                 raise Block(f"current {name} line {i} is not later than the old root's last row: "
                             "writers overlapped, or an earlier apply already merged it")
-    if sum(map(len, halves)) > LIMIT[kind]:
-        raise Block(f"{name}: merged file would have more than {LIMIT[kind]} rows, which the mod refuses")
+    if sum(map(len, halves)) > LIMIT['events']:
+        raise Block(f"{name}: merged file would have more than {LIMIT['events']} rows, which the mod refuses")
     merged = joined(old, new)
     if len(merged) >= LIMIT["journal_bytes"]:
         raise Block(f"{name}: merged file would be too large for the mod to append to")
@@ -241,10 +216,6 @@ def receipt_text(current: Path, name: str, lines: list[str]) -> str:
     return f"MinidoracatQuest/{current.name}/{name}\t{len(lines)}\t{h}"
 
 
-def is_journal(name: str) -> bool:
-    return name == "identity.txt" or bool(EVENTS.fullmatch(name))
-
-
 def receipt_ok(current: Path, name: str, receipt: bytes, new: bytes | None, legacy: bytes | None):
     """Store.lua source/readPrivate: one line '<path>\\t<n>\\t<hash>' over the first n rows; the whole file must still load."""
     where = f"current {name}{RECEIPT}"
@@ -254,14 +225,13 @@ def receipt_ok(current: Path, name: str, receipt: bytes, new: bytes | None, lega
     m = re.fullmatch(r".*\t([0-9]{1,10})\t[0-9]{1,10}", r[0], re.ASCII) if len(r) == 1 else None
     lines = rows(new, f"current {name}", bom_ok=name == "config.json")
     n = int(m[1]) if m else -1
-    if not m or n > len(lines) or (n > 0) != is_journal(name) or r[0] != receipt_text(current, name, lines[:n]):
+    if not m or n > len(lines) or (n > 0) != bool(EVENTS.fullmatch(name)) or r[0] != receipt_text(current, name, lines[:n]):
         raise Block(f"{where} does not match: the mod refuses the file")
-    if is_journal(name):
-        check, kind = checker(name)
-        if len(lines) > LIMIT[kind] or len(new) >= LIMIT["journal_bytes"]:
+    if EVENTS.fullmatch(name):
+        if len(lines) > LIMIT["events"] or len(new) >= LIMIT["journal_bytes"]:
             raise Block(f"current {name}: more rows or bytes than the mod reads")
         for i, line in enumerate(lines, 1):
-            check(line, f"current {name} line {i}")
+            event_check(line, f"current {name} line {i}")
         if legacy is not None and rows(legacy, f"legacy {name}") != lines[:n]:
             raise Block(f"legacy {name} changed after the new version adopted it (rollback rows would be ignored)")
     elif not OUTPUTS.fullmatch(name):
@@ -298,7 +268,8 @@ def check_roots(legacy: Path, current: Path, *outs: Path):
 def analyse(legacy: Path, current: Path):
     """[(item, merged bytes or None, receipt text or None)] for every file in the new root; BLOCKs go into the items."""
     out = []
-    names = sorted(p.name for p in current.iterdir())
+    ignored = {"identity.txt", "identity.txt" + RECEIPT}
+    names = sorted(p.name for p in current.iterdir() if p.name not in ignored)
     data_names = [n for n in names if not n.endswith(RECEIPT)]
     orphans = [n[: -len(RECEIPT)] for n in names if n.endswith(RECEIPT) and n[: -len(RECEIPT)] not in names]
     for name in data_names + orphans:
@@ -317,12 +288,12 @@ def analyse(legacy: Path, current: Path):
                 rb = rec.read_bytes()
                 item["receipt_sha256"] = hashlib.sha256(rb).hexdigest()
                 receipt_ok(current, name, rb, nb, ob)
-                if ob is not None and ob != nb and not is_journal(name) and old.stat().st_mtime > rec.stat().st_mtime:
+                if ob is not None and ob != nb and not EVENTS.fullmatch(name) and old.stat().st_mtime > rec.stat().st_mtime:
                     raise Block(f"legacy {name} changed after the new version adopted it (rollback writes would be ignored)")
                 item["action"] = "none"
             elif ob is None or OUTPUTS.fullmatch(name):
                 item["action"] = "none"   # only in the new root, or written by the mod and never read back
-            elif is_journal(name):
+            elif EVENTS.fullmatch(name):
                 merged, old_rows = journal(name, ob, nb, item)
                 item["action"], item["merged_sha256"] = "merge", hashlib.sha256(merged).hexdigest()
                 stamp = receipt_text(current, name, old_rows)

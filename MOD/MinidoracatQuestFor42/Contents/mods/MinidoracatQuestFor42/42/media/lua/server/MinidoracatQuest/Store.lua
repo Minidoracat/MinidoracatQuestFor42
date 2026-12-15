@@ -1,7 +1,7 @@
 -- MinidoracatQuest/Store.lua: Global ModData (shared root + 16 account shards) and the private-file helpers
 -- (docs/ARCHITECTURE.md sections 3.1, 3.2, 3.5, 5.1).
 -- Any logged-in client can ModData.request a whole table (GlobalModData.java:153-200), so nothing private
--- lives here: bindings and exports go to the server's private MinidoracatQuest/<serverKey>/ directory.
+-- lives here: exports go to the server's private MinidoracatQuest/<serverKey>/ directory.
 -- A table whose schema is newer than this code makes the whole store read-only (no rewrites, no creates).
 
 if isClient() then return end

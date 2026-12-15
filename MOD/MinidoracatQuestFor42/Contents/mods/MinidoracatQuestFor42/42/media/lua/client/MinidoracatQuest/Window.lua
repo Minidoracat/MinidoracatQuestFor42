@@ -94,7 +94,7 @@ end
 function W.balRender(btn)
     local font, lh = UIFont.Small, D.fontH(UIFont.Small)
     local ty = math.floor((btn.height - lh) / 2)
-    local amt = D.num(C.balance(C.state))
+    local amt = C.state and D.num(C.balance(C.state)) or "--"
     local aw = D.textW(amt, font)
     local c, g = W.theme.colors.text, D.EXTRA.gold
     btn:drawText(D.fit(W.UI, getText("IGUI_MQ_UI_Balance"), btn.width - 28 - aw, font), 8, ty, c.r, c.g, c.b, c.a or 1, font)
@@ -355,7 +355,7 @@ function W.select(id, ...)
     page.want, page.jumpLater = anchor, nil
     W.layoutPage(page)
     local waiting = page.recordsLoading
-    call(page, "onShow")
+    if C.helloCode ~= "IDENTITY_UNVERIFIED" then call(page, "onShow") end
     if anchor ~= nil then D.jump(page, anchor) end
     page.want = nil
     page.jumpLater = (anchor ~= nil and waiting) and { anchor = anchor, scroll = page.sp:getYScroll() } or nil
@@ -373,8 +373,9 @@ function W.open(id)
     if W.win == nil or W.UI ~= UI then W.build(UI) end
     W.win:setVisible(true)
     W.win:bringToTop()
-    C.send("watch", { on = true })
-    if C.state == nil and not C.helloWaiting then C.hello() end
+    if C.helloCode ~= "IDENTITY_UNVERIFIED" then
+        if C.state == nil and not C.helloWaiting then C.hello() else C.send("watch", { on = true }) end
+    end
     W.syncNav()
     W.placeNav()
     W.placeReset()   -- the default follows the screen size, the nav width (admin entry) and its height

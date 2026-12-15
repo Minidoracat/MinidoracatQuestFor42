@@ -76,6 +76,7 @@ end
 -- cb(reply) is called once: the matching result/admin push, or NO_REPLY after TIMEOUT_MS.
 -- admin commands are always tracked so NO_REPLY also reaches the admin listeners.
 function C.send(command, args, cb)
+    if C.helloCode == "IDENTITY_UNVERIFIED" then return nil end
     local player = getSpecificPlayer(0)
     if player == nil then return nil end
     args = args or {}
@@ -140,6 +141,8 @@ end
 
 -- ===== hello =====
 function C.hello()
+    if C.helloCode == "IDENTITY_UNVERIFIED" then return end
+    C.helloCode = nil
     C.helloWaiting, C.helloAt, C.helloTries = true, getTimestampMs(), (C.helloTries or 0) + 1
     C.send("hello", {})
     C.emit("hello")
@@ -709,7 +712,46 @@ function H.delta(p)
     C.emit("delta", p)
 end
 
+-- Framework confirmations outlive their parent window. Only cancel the one opened by Quest.
+local activeDialog, dialogApi
+function C.showDialog(UI, opts)
+    local reply = opts.onResult
+    opts.onResult = function(ok, text)
+        activeDialog, dialogApi = nil, nil
+        reply(ok, text)
+    end
+    activeDialog, dialogApi = UI.Dialog.show(opts), UI.Dialog
+end
+
+local function clearAccount()
+    if activeDialog then dialogApi.close(activeDialog, false) end
+    if Q.Admin then Q.Admin.reset() end
+    if Q.ExchangeDialog then Q.ExchangeDialog.close() end
+    if Q.DonateDialog then Q.DonateDialog.close() end
+    if Q.PledgeDialog then Q.PledgeDialog.close() end
+    if Q.HordeResult then
+        Q.HordeResult.pending, Q.HordeResult.s = nil, nil
+        Q.HordeResult.close()
+    end
+    C.state, C.catalog, C.records, C.recordsBy, C.recordsAt, C.recordsSentAt, C.recordsError = nil, nil, nil, nil, nil, nil, nil
+    C.boards, C.boardQueue, C.boardSentAt, C.boardInFlight, C.pending = {}, nil, nil, nil, {}
+    C.spendRid, C.helloWaiting, C.helloCode, C.helloTries = nil, false, nil, 0
+    C.invalidate()
+    if Q.CorpseMark and (Q.CorpseMark.mark or Q.CorpseMark.body) then
+        Q.CorpseMark.receive({ mark = false })
+    elseif Q.HordeMap and Q.HordeMap.markers then
+        Q.HordeMap.refresh()
+    end
+end
+
 function H.result(p)
+    -- The server throttles refusals per name: watch or track may get the only reply, before hello.
+    if p.ok == false and p.code == "IDENTITY_UNVERIFIED" then
+        clearAccount()
+        C.helloCode = p.code
+        C.emit("state", nil, nil)
+        return
+    end
     if p.ok == false and (p.command == "board" or p.command == "records" or p.command == "hello"
         or p.command == "hordeResult") then
         C.onQueryFailed(p)
@@ -773,7 +815,8 @@ function H.hordeClear(p)
 end
 
 function C.receive(cmd, payload)
-    if type(payload) ~= "table" then return end
+    -- Do not let delayed state, deltas or records undo an explicit refusal before a new handshake.
+    if C.helloCode == "IDENTITY_UNVERIFIED" or type(payload) ~= "table" then return end
     local h = H[cmd]
     if h == nil then return end
     local ok, err = pcall(h, payload)
@@ -803,11 +846,8 @@ local function firstTick()
 end
 
 function C.onGameStart()
-    C.state, C.catalog, C.records, C.recordsBy, C.recordsAt, C.recordsSentAt = nil, nil, nil, nil, nil, nil
-    C.boards, C.boardQueue, C.boardSentAt, C.pending = {}, nil, nil, {}
-    C.helloTries, C.started = 0, false
-    C.spendRid = nil
-    C.invalidate()
+    clearAccount()
+    C.started = false
     Events.OnTick.Add(firstTick)
 end
 

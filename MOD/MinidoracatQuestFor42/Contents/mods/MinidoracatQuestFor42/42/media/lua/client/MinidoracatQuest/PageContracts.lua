@@ -107,7 +107,7 @@ function P.onLeave(page, btn)
         text = getText("IGUI_MQ_Contract_AskDisbandBody", stake), danger = true }
         or { title = getText("IGUI_MQ_Contract_AskLeave"), confirm = getText("IGUI_MQ_Contract_Leave", stake),
         text = getText("IGUI_MQ_Contract_AskLeaveBody", stake) }
-    page.UI.Dialog.show({ title = o.title, text = o.text .. "\n" .. getText("IGUI_MQ_Contract_AskUsesDay", tostring(left)),
+    C.showDialog(page.UI, { title = o.title, text = o.text .. "\n" .. getText("IGUI_MQ_Contract_AskUsesDay", tostring(left)),
         confirmText = o.confirm, cancelText = getText("UI_Cancel"), danger = o.danger == true, theme = page.theme,
         opaque = true, onResult = function(ok) if ok then act(page, "contractLeave", { id = c.id }) end end })
 end

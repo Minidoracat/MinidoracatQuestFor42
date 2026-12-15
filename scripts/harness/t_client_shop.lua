@@ -671,7 +671,10 @@ return function(T)
     press(btn(hp, "donate"))
     check(DX.win.title == "IGUI_MQ_UI_DonateTitleNext" and drew(dc, "IGUI_MQ_UI_DonateGotNext|" .. D.dateTime(at) .. "|1,150|10,000"),
         "the dialog while one is booked: titled for the next round, the booked horde comes first")
-    DX.close()
+    push("result", { ok = false, code = "IDENTITY_UNVERIFIED", command = "watch" })
+    check(not DX.visible() and not C.state, "losing the account closes an open donation dialog")
+    C.onGameStart()
+    T.tick(1)
     state({ donate = { on = false, total = 0, target = 10000, min = 10, mine = 0, n = 0, hp = 3, hordeAt = now + 86400000 } })
     PH.layout(hp)
     check(PH.shown() and drew(hp, "IGUI_MQ_UI_DonateBooked|") and btn(hp, "donate") == nil and not drew(hp, "IGUI_MQ_UI_DonateNext"),

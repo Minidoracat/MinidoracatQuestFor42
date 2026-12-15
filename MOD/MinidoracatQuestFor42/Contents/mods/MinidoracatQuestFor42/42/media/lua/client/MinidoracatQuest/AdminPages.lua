@@ -51,6 +51,10 @@ local function loadingText(P, F, key, pg)
     F:text(key, pg.err and A.codeText(P, pg.err) or getText("IGUI_MQ_Admin_Loading"), pg.err and "errorText" or "textMuted")
 end
 
+local function exchangeUnavailable(d)
+    return getText(d.ecOutdated and "IGUI_MQ_Admin_EconomyUpdate" or "IGUI_MQ_Admin_NoEconomy")
+end
+
 -- warn: unknown | disabled | cap_zero | over_cap (Systems ex.status, one at a time); nil = nothing to warn
 local function exWarn(d)
     local w = d and d.warn
@@ -135,7 +139,7 @@ local function layoutBasic(P, pg, F)
     step(F, "s4", 4, getText("IGUI_MQ_Admin_ExHead"))
     local xd = P.pages.exchange.data
     if xd and xd.ecAvailable == false then
-        F:text("s4x", getText("IGUI_MQ_Admin_NoEconomy"), "textMuted")
+        F:text("s4x", exchangeUnavailable(xd), "textMuted")
     else
         form(P, pg, F, { { "exchange.enabled", "bool" }, { "exchange.rate", "rate" }, { "exchange.perDay", "perDay" } }, lw)
         -- one line here, the numbers and the explanation are on the exchange tab: the five steps fit without scrolling
@@ -739,7 +743,7 @@ local function layoutExchange(P, pg, F)
     if d == nil then
         loadingText(P, F, "ld", pg)
     else
-        if d.ecAvailable == false then F:text("noec", getText("IGUI_MQ_Admin_NoEconomy"), "warning") end
+        if d.ecAvailable == false then F:text("noec", exchangeUnavailable(d), "warning") end
         local warn = exWarn(d)
         if warn then
             F:text("warn", getText("IGUI_MQ_Admin_Warn_" .. warn .. "_Body", A.num(d.ecCap or 0)), "text", nil, "warning",
@@ -774,7 +778,7 @@ local function layoutExchange(P, pg, F)
                 { text = r[2], x = vx, w = vw, wrap = true, token = r[3] } })
         end
         F:listEnd(L)
-        if ecSources() then F:row({ F:button("ecsrc", getText("IGUI_MQ_Admin_EcOpen"), onEcSources) }) end
+        if d.ecAvailable and ecSources() then F:row({ F:button("ecsrc", getText("IGUI_MQ_Admin_EcOpen"), onEcSources) }) end
     end
     F:gap()
     F:head("hs", getText("IGUI_MQ_Admin_ExSettings"))

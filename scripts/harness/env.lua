@@ -543,6 +543,9 @@ function getOnlinePlayers()
     if early("getOnlinePlayers") then return nil end
     return T.javaList(T.online)
 end
+function getPlayerByOnlineID(id)
+    for _, p in ipairs(T.online) do if p.oid == id then return p end end
+end
 function getSpecificPlayer(i) return T.online[i + 1] end
 function getPlayer() return T.online[1] end
 

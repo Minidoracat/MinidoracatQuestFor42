@@ -148,7 +148,7 @@ function P.onSwap(page, btn)
     -- the quest (at) and the spendSeq of the screen the player pressed on, also when a question comes first
     local args = { slot = slot, at = q and q.startMs, seq = C.spendSeq() }
     if prog and D.has(page.UI, "dialog") then
-        page.UI.Dialog.show({ title = getText("IGUI_MQ_UI_Swap"),
+        C.showDialog(page.UI, { title = getText("IGUI_MQ_UI_Swap"),
             text = getText("IGUI_MQ_UI_SwapAsk", D.questName(q), btn.progText or ""),
             confirmText = getText("IGUI_MQ_UI_Swap"), cancelText = getText("UI_Cancel"), danger = true,
             theme = page.theme, opaque = true,

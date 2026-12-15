@@ -17,8 +17,6 @@ TOOL = Path(__file__).with_name("upgrade_roots.py")
 sys.path.insert(0, str(TOOL.parent))
 import upgrade_roots  # noqa: E402
 A = "1\tbind\tAda\t76561198000000032\tLOGIN\t100"
-B = "1\tbind\tBo\t76561198000000096\tNEWGAME\t200"
-C = "1\tbind\tCyd\t76561198000000160\tNEWGAME\t300"
 DAY = "events-20261214.json"
 MARK = '[{"u":"Ada","key":"k1","at":5,"x":1,"y":2,"z":0}]'
 
@@ -54,8 +52,9 @@ class UpgradeRoots(unittest.TestCase):
 
     def interleaved(self):
         # what 0.10.0 leaves after running on 42.23: appended suffixes and whole-file rewrites in the new root
-        self.put(self.old, "identity.txt", f"{A}\r\n{B}\r\n", 1000)
-        self.put(self.new, "identity.txt", f"{C}\n", 2000)
+        self.put(self.old, "identity.txt", A + "\n", 1000)
+        self.put(self.new, "identity.txt", "obsolete, truncated", 2000)
+        self.put(self.new, "identity.txt.migrated.txt", "obsolete receipt")
         self.put(self.old, DAY, '{"t":1,"k":"A"}\n{"t":2,"k":"B"}', 1000)   # last row without a newline
         self.put(self.new, DAY, '{"t":3,"k":"C"}\n', 2000)
         self.put(self.old, "config.json", '{"exchange":{"perDay":7}}', 1000)
@@ -80,23 +79,23 @@ class UpgradeRoots(unittest.TestCase):
         r, doc, out = self.plan()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         acts = {i["name"]: i["action"] for i in doc["items"]}
-        self.assertEqual(acts["identity.txt"], "merge")
+        self.assertNotIn("identity.txt", acts)
         self.assertEqual(acts[DAY], "merge")
         self.assertEqual(acts["config.json"], "keep-new")
         self.assertEqual(acts["marks.json"], "keep-new")
         self.assertEqual(acts["horde-seq-1.txt"], "keep-new")
         self.assertEqual(acts["horde-seq-2.txt"], "none")
         self.assertEqual(acts["status.json"], "none")
-        before = (self.new / "identity.txt").read_bytes()
+        before = (self.new / DAY).read_bytes()
         legacy_before = self.snapshot("Lua")
         r = run("apply", "--plan", out / "plan.json", "--backup", self.tmp / "backup")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual((self.new / "identity.txt").read_bytes(), f"{A}\r\n{B}\r\n{C}\n".encode())
+        self.assertEqual((self.new / "identity.txt").read_bytes(), b"obsolete, truncated")
+        self.assertEqual((self.new / "identity.txt.migrated.txt").read_bytes(), b"obsolete receipt")
         self.assertEqual((self.new / DAY).read_bytes(), b'{"t":1,"k":"A"}\n{"t":2,"k":"B"}\n{"t":3,"k":"C"}\n')
-        self.assertEqual((self.tmp / "backup" / "current" / "identity.txt").read_bytes(), before)
+        self.assertEqual((self.tmp / "backup" / "current" / DAY).read_bytes(), before)
         self.assertEqual(self.snapshot("Lua"), legacy_before)   # the old root stays as a frozen copy
         # receipts in the mod's own format: the merged journal's first rows are the old root's rows
-        self.assertEqual((self.new / "identity.txt.migrated.txt").read_text(encoding="utf-8"), receipt("srv", "identity.txt", [A, B]))
         self.assertEqual((self.new / (DAY + ".migrated.txt")).read_text(encoding="utf-8"),
                          receipt("srv", DAY, ['{"t":1,"k":"A"}', '{"t":2,"k":"B"}']))
         for name in ("config.json", "marks.json", "horde-seq-1.txt"):
@@ -149,9 +148,14 @@ class UpgradeRoots(unittest.TestCase):
         self.assertNotEqual(a.returncode, 0)
         self.assertEqual(self.snapshot(), before)
 
+    def test_obsolete_receipt_without_identity_file(self):
+        self.put(self.new, "identity.txt.migrated.txt", "obsolete")
+        r, doc, _ = self.plan()
+        self.assertEqual((r.returncode, doc["items"]), (0, []))
+
     def test_empty_half(self):
-        self.put(self.old, "identity.txt", "")
-        self.put(self.new, "identity.txt", C + "\n")
+        self.put(self.old, DAY, "")
+        self.put(self.new, DAY, '{"t":3,"k":"C"}\n')
         self.blocked("is empty")
 
     def test_json_the_lua_decoder_refuses(self):
@@ -161,9 +165,9 @@ class UpgradeRoots(unittest.TestCase):
             with self.subTest(bad=bad[:30]):
                 self.put(self.old, DAY, '{"t":1,"k":"A"}\n')
                 self.put(self.new, DAY, bad + "\n")
-                self.put(self.new, "identity.txt", C + "\n")   # another file still gets its own verdict
+                self.put(self.new, "config.json", "{}" + "\n")   # another file still gets its own verdict
                 self.blocked(DAY)
-                self.assertEqual({i["name"]: i["action"] for i in json.loads((self.tmp / "plan" / "plan.json").read_text("utf-8"))["items"]}["identity.txt"], "none")
+                self.assertEqual({i["name"]: i["action"] for i in json.loads((self.tmp / "plan" / "plan.json").read_text("utf-8"))["items"]}["config.json"], "none")
                 shutil.rmtree(self.tmp / "plan")
         self.put(self.new, DAY, '{"t":3,"k":"C","u":"\\uD83D\\uDE00\\u00e9"}\n')   # a valid pair and a plain escape
         r, _, _ = self.plan()
@@ -202,8 +206,8 @@ class UpgradeRoots(unittest.TestCase):
             with self.subTest(old_name=old_name, new_name=new_name):
                 old, new = self.old.parent / old_name, self.new.parent / new_name
                 old.mkdir(); new.mkdir()
-                self.put(old, "identity.txt", A + "\n")
-                self.put(new, "identity.txt", C + "\n")
+                self.put(old, DAY, '{"t":1,"k":"A"}\n')
+                self.put(new, DAY, '{"t":3,"k":"C"}\n')
                 r = run("plan", "--legacy", old, "--current", new, "--out", self.tmp / f"p{i}")
                 if ok:
                     self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -236,7 +240,7 @@ class UpgradeRoots(unittest.TestCase):
                             "--out", str(self.tmp / "plan")], capture_output=True, text=True, cwd=self.new)
         doc = json.loads((self.tmp / "plan" / "plan.json").read_text(encoding="utf-8"))
         acts = {i["name"]: i["action"] for i in doc["items"]}
-        self.assertEqual((r.returncode, acts[DAY], acts["identity.txt"]), (2, "none", "BLOCK"))
+        self.assertEqual((r.returncode, acts), (0, {DAY: "none"}))
         shown = r.stdout + r.stderr + json.dumps(doc, ensure_ascii=False)
         self.assertNotIn("Ada", shown)                 # names and SteamIDs stay out of plan.json and the console
         self.assertNotIn("76561198000000", shown)
@@ -263,10 +267,11 @@ class UpgradeRoots(unittest.TestCase):
         self.blocked("not later")
 
     def test_receipt_covers_a_prefix_but_the_rest_is_broken(self):
-        self.put(self.old, "identity.txt", A + "\n")
-        self.put(self.new, "identity.txt", A + "\n1\tbind\n")
-        self.put(self.new, "identity.txt.migrated.txt", receipt("srv", "identity.txt", [A]))
-        self.blocked("malformed identity row")
+        row = '{"t":1,"k":"A"}'
+        self.put(self.old, DAY, row + "\n")
+        self.put(self.new, DAY, row + "\n{}\n")
+        self.put(self.new, DAY + ".migrated.txt", receipt("srv", DAY, [row]))
+        self.blocked("malformed event row")
 
     def test_stray_cr(self):
         self.put(self.old, DAY, '{"t":1,"k":"A"}\r')   # a Windows line end cut after CR
@@ -281,19 +286,12 @@ class UpgradeRoots(unittest.TestCase):
                 self.blocked("malformed event row")
                 shutil.rmtree(self.tmp / "plan")
 
-    def test_identity_values_lua_refuses(self):
-        long_name = "\U0001F600" * 33   # 66 UTF-16 units
-        for bad in (A.replace("Ada", long_name), A.replace("000032", "０００"), A.replace("\t100", "\t" + "9" * 400)):
-            with self.subTest(bad=bad[:20]):
-                self.put(self.old, "identity.txt", A + "\n")
-                self.put(self.new, "identity.txt", bad + "\n")
-                self.blocked("malformed identity row")
-                shutil.rmtree(self.tmp / "plan")
-
     def test_merged_rows_over_limit(self):
-        self.put(self.old, "identity.txt", "".join(f"1\tbind\tu{i}\t76561198000000032\tLOGIN\t{i + 1}\n" for i in range(200000)))
-        self.put(self.new, "identity.txt", "1\tbind\tlast\t76561198000000032\tLOGIN\t300000\n")
-        self.blocked("more than 200000 rows")
+        self.put(self.old, DAY, '{"t":1,"k":"A"}\n{"t":2,"k":"B"}\n')
+        self.put(self.new, DAY, '{"t":3,"k":"C"}\n')
+        with mock.patch.dict(upgrade_roots.LIMIT, events=2):
+            with self.assertRaisesRegex(upgrade_roots.Block, "more than 2 rows"):
+                upgrade_roots.journal(DAY, (self.old / DAY).read_bytes(), (self.new / DAY).read_bytes(), {})
 
     def test_already_merged(self):
         # apply replaced the new file, then stopped before writing the receipt
@@ -337,11 +335,11 @@ class UpgradeRoots(unittest.TestCase):
         self.assertNotEqual(upgrade_roots.receipt_text(Path("servertest_mdadparts"), "events-20991231.json", [row + " "]), game)
 
     def test_bad_or_orphan_receipt(self):
-        self.put(self.new, "identity.txt.migrated.txt", receipt("srv", "identity.txt", [A]))
-        self.blocked("has no identity.txt")
+        self.put(self.new, DAY + ".migrated.txt", receipt("srv", DAY, ['{"t":1,"k":"A"}']))
+        self.blocked("has no " + DAY)
         shutil.rmtree(self.tmp / "plan")
-        self.put(self.new, "identity.txt", A + "\n")
-        self.put(self.new, "identity.txt.migrated.txt", "torn")
+        self.put(self.new, DAY, '{"t":1,"k":"A"}\n')
+        self.put(self.new, DAY + ".migrated.txt", "torn")
         self.blocked("does not match")
 
     def test_bad_roots(self):
@@ -381,36 +379,6 @@ class UpgradeRoots(unittest.TestCase):
         self.put(self.new, DAY, '{"t":4,"k":"C"}\n')
         self.blocked("writers overlapped")
 
-    def test_identity_shaped_like_a_live_server(self):
-        # 478 old rows (CRLF), then 0.10.0 on 42.23 writes 3 rows into the new root with no name in common
-        # (one of them a second name on an old player's Steam account), as on the live server 2026-12-15 00:19
-        sids = [76561198000000032 + 64 * i for i in range(478)]
-        self.put(self.old, "identity.txt", "".join(f"1\tbind\tu{i}\t{s}\tLOGIN\t{1000 + i}\r\n" for i, s in enumerate(sids)))
-        fresh = [f"1\tbind\talt5\t{sids[5]}\tNEWGAME\t5000", "1\tbind\tnewbie\t76561198999999968\tNEWGAME\t5001",
-                 "1\tbind\tnewbie2\t76561198999999904\tNEWGAME\t5002"]
-        relogin = f"1\tbind\tu5\t{sids[5]}\tLOGIN\t5003"   # a known player again: same name, same SteamID
-        for rows_new in (fresh, fresh + [relogin]):
-            self.put(self.new, "identity.txt", "".join(r + "\n" for r in rows_new))
-            r, doc, out = self.plan()
-            self.assertEqual(r.returncode, 0, r.stdout)
-            item = {i["name"]: i for i in doc["items"]}["identity.txt"]
-            self.assertEqual((item["action"], item["rows"]), ("merge", [478, len(rows_new)]))
-            merged = (out / "files" / "identity.txt").read_bytes().decode().splitlines()
-            self.assertEqual((len(merged), merged[-len(rows_new):]), (478 + len(rows_new), rows_new))
-            shutil.rmtree(self.tmp / "plan")
-        # replay: the new root starts again from an old row (a copied or restored file) -> refuse
-        self.put(self.new, "identity.txt", f"1\tbind\tu477\t{sids[477]}\tLOGIN\t1477\n" + "".join(r + "\n" for r in fresh))
-        self.blocked("not later")
-        shutil.rmtree(self.tmp / "plan")
-        # someone else took a known name in the new root -> refuse, whatever the order
-        self.put(self.new, "identity.txt", f"1\tbind\tu7\t76561198999999968\tLOGIN\t5000\n")
-        self.blocked("two SteamIDs")
-
-    def test_one_name_two_steam_ids(self):
-        self.put(self.old, "identity.txt", A + "\n")
-        self.put(self.new, "identity.txt", A.replace("000032", "000096") + "\n")
-        self.blocked("two SteamIDs")
-
     def test_old_horde_id_file_edited_later(self):
         self.put(self.old, "horde-seq-1.txt", "60\n", 3000)
         self.put(self.new, "horde-seq-1.txt", "62\n", 2000)
@@ -430,14 +398,10 @@ class UpgradeRoots(unittest.TestCase):
         self.put(self.new, "horde-seq-2.txt", "69\n", 2000)
         self.blocked("went back")
 
-    def test_malformed_and_unknown(self):
-        self.put(self.old, "identity.txt", A + "\n")
-        self.put(self.new, "identity.txt", "1\tbind\tBo\tnot-a-sid\tX\t1\n")
+    def test_unknown_file_in_both_roots(self):
         self.put(self.old, "notes.txt", "a")
         self.put(self.new, "notes.txt", "b")
-        self.blocked("malformed identity row")
-        doc = json.loads((self.tmp / "plan" / "plan.json").read_text(encoding="utf-8"))
-        self.assertTrue(any("unknown file" in i.get("reason", "") for i in doc["items"]))
+        self.blocked("unknown file")
 
     def test_files_changed_after_plan(self):
         self.interleaved()

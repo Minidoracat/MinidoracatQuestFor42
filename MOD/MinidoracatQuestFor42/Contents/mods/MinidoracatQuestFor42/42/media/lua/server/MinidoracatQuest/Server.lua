@@ -176,7 +176,7 @@ function S.isAdmin(player)
         return role:getName()
     end)
     if not ok or type(name) ~= "string" then return false end
-    return Q.Sandbox.adminRoles()[name] == true
+    return Q.Sandbox.adminRoles()[name] == true and Q.Identity.principal(player) ~= nil
 end
 
 -- ===== replies =====
@@ -196,12 +196,15 @@ local function sendResult(player, command, requestId, res)
 end
 
 local function unverified(player, command, requestId, now)
-    local name = Q.Identity.claimedName(player)
+    if player == nil or not instanceof(player, "IsoPlayer") then return end
+    local name = player:getUsername()
+    if not C.validUsername(name) then name = "?" end
     if rateLimited("?" .. name, now) then return end
     local key = (type(command) == "string" and S.commands[command] ~= nil) and command or "UNKNOWN_COMMAND"
     Q.Audit.deny(name, key, CODE.IDENTITY_UNVERIFIED)
     local last = S.unverified[name]
-    if last ~= nil and now - last < 60000 then return end
+    -- A new connection can reuse the name before the previous refusal expires.
+    if key ~= "hello" and last ~= nil and now - last < 60000 then return end
     S.unverified[name] = now
     sendResult(player, key, requestId, { ok = false, code = CODE.IDENTITY_UNVERIFIED })
 end
@@ -264,11 +267,11 @@ function S.onClientCommand(module, command, player, args)
         return reply(res)
     end
     local admin = S.isAdmin(player)
+    local mutation = spec.kind == "mutation"
     if spec.admin and not admin then
         Q.Audit.deny(user, key, CODE.FORBIDDEN)
         return reply({ ok = false, code = CODE.FORBIDDEN })
     end
-    local mutation = spec.kind == "mutation"
     local cacheKey = mutation and (key .. "|" .. requestId) or nil
     if mutation then
         local cached = cachedResult(user, cacheKey, now)
@@ -323,7 +326,7 @@ function S.onClientCommand(module, command, player, args)
     -- the new spendSeq, and after STALE the screen that made the request was old)
     if (res.ok or spendAcc ~= nil) and mutation and op == nil then
         local acc = Q.Store.account(user, false)
-        if acc ~= nil then Q.Net.send(player, "state", Q.Sync.state(user, acc)) end
+        if acc ~= nil then Q.Net.send(player, "state", Q.Sync.state(user, acc, player)) end
     end
 end
 
@@ -331,7 +334,6 @@ end
 
 function S.onInitGlobalModData()
     Q.Store.init()
-    Q.Identity.load()
     Q.Config.fileBoot()
     S.ready = true
     S.lastMinute = getTimestampMs()
@@ -388,7 +390,7 @@ S.define("hello", { kind = "query", run = function(ctx)
     -- tiers a new default (5-tier update) or a lowered threshold already gives: toast, no server-wide notice
     if Q.Achievements then safeCall("Achievements.evaluate", Q.Achievements.evaluate, acc, ctx.user, { noBroadcast = true }) end
     Q.Net.send(ctx.player, "catalog", Q.Sync.catalog())
-    Q.Net.send(ctx.player, "state", Q.Sync.state(ctx.user, acc))
+    Q.Net.send(ctx.player, "state", Q.Sync.state(ctx.user, acc, ctx.player))
     local titleMap, titleColors = Q.Sync.titles()
     Q.Net.send(ctx.player, "titles", { full = true, map = titleMap, colors = titleColors })
     -- the player's own corpse mark (Hordes.lua, a private file); none: false clears the client's (an empty table would
@@ -404,7 +406,7 @@ S.define("watch", { kind = "query", fields = { on = "bool" }, run = function(ctx
     if ctx.args.on then
         local acc = Q.Store.account(ctx.user, false)
         if acc == nil then return false, CODE.NOT_FOUND end
-        Q.Net.send(ctx.player, "state", Q.Sync.state(ctx.user, acc))
+        Q.Net.send(ctx.player, "state", Q.Sync.state(ctx.user, acc, ctx.player))
     end
     return true
 end })

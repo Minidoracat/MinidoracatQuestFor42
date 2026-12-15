@@ -345,8 +345,19 @@ return function(T)
             and st.tpls[3].id == "long" and st.tpls[1].perMember == 10, "templates in their fixed order with today's numbers")
         T.check(#st.open == 1 and st.open[1].id == id and st.open[1].leader.anon and st.open[1].leader.n == nil
             and st.open[1].leader.a == nil and st.mine == nil, "an anonymous leader shows no name")
-        st = Q.Contracts.state(acct(Q, "root"), "root", T.now)
-        T.check(st.open[1].leader.a == "alice", "admins get the name")
+        st = Q.Sync.state("root", acct(Q, "root"), adm)
+        T.check(st.admin and st.contracts.open[1].leader.a == "alice", "the admin recipient gets the name")
+        local nextPlayer = T.player{ name = "root" }
+        st = Q.Sync.state("root", acct(Q, "root"), nextPlayer)
+        T.check(not st.admin and not st.contracts.open[1].leader.a, "a new recipient cannot inherit the previous role")
+        T.cmd(nextPlayer, "watch", { on = true })
+        T.tick(11)
+        T.clearOutbox()
+        Q.Sync.dirty("root", "contracts")
+        T.tick(11)
+        local delta = T.lastOf(nextPlayer, "delta")
+        T.check(delta and not delta.contracts.open[1].leader.a, "contract deltas respect the current recipient too")
+        T.disconnect(adm)
         join(b, id)
         st = Q.Contracts.state(acct(Q, "bob"), "bob", T.now)
         T.check(#st.open == 0 and st.mine and st.mine.state == "open" and st.mine.members[2].me and st.mine.members[1].lead
@@ -366,7 +377,7 @@ return function(T)
             return nil
         end
         local db = carried(b)
-        T.check(db and db.mine and db.mine.prog == 3, "progress goes to the members")
+        T.check(db and db.mine and db.mine.prog == 3 and not db.mine.members[1].a, "progress goes to the members")
         T.check(carried(c) == nil, "not to others with the window open")
     end)
 

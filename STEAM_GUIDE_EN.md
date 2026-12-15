@@ -761,23 +761,23 @@ Example: the daily quest "Kill N zombies" (d_kill) gets a target of 30 to 60 and
 [*] [b]Choosing the limit[/b]: roughly players who exchange per day × per-player daily limit × rate; the estimate on this mod's "Points" admin tab helps.
 [*] [b]Queue and retries[/b]: when the allowance is used up, rate-limited, the Economy mod is not ready or does not answer, the exchange is queued and retried every hour, plus right after the Economy mod's daily reset.
 [*] [b]Refunds[/b]: any other refusal (for example a player's economy account cannot receive coins) refunds the points. One exchange is never paid twice.
-[*] [b]Day change[/b]: when the Economy mod provides its day-change API (versions after 42.21.0-0.20.1), the daily and weekly reset happen at the same moment as the Economy mod's daily reward; reading the limit and today's usage needs the same versions. Older Economy versions still exchange, but the admin page cannot show the limit.
+[*] [b]Day change[/b]: When Economy provides its reset time, the daily and weekly quests reset at the same time of day as its daily reward.
+[*] [b]Version mismatch[/b]: Exchanges require a version of Economy that uses server login names. If you update only Quests & Achievements, exchanges pause. If points were already deducted, the exchange stays in the queue and resumes under its original transaction ID once Economy is updated. You do not need to submit it again.
 [/list]
 === ⚙️ Data and backups
 [table]
 [tr][th]Contents[/th][th]Location[/th][/tr]
 [tr][td]Setting overrides, seasons, server-wide quest and server goal, timed events, hordes (the current one and the last 20 results, each with everyone's kills, players joined, MVPs and deaths), horde funds, the server-wide donation, squad contracts, audit (last 500)[/td][td]Global ModData shared table MinidoracatQuest in the world save[/td][/tr]
 [tr][td]Each account's stats, quests, points, achievements, titles, preferences, tracked items, exchange queue and recent points history[/td][td]Global ModData account tables MinidoracatQuest_A00-A15 (16 tables)[/td][/tr]
-[tr][td]Account to Steam account bindings[/td][td]Private identity.txt in the server folder listed under Settings file[/td][/tr]
 [tr][td]Daily event log (one line per event)[/td][td]Same folder, events-YYYYMMDD.json, one per day[/td][/tr]
 [tr][td]The admin panel settings file, every default value, the result of the last read[/td][td]Same folder, config.json, defaults.json, status.json[/td][/tr]
 [tr][td]Audit log[/td][td]*_MinidoracatQuest.txt in Zomboid/Logs[/td][/tr]
 [/table]
 [list]
 [*] [b]17 Global ModData tables[/b]: backed up and rolled back with the world save; they hold no Steam accounts or private data.
-[*] [b]Upgrade[/b]: the mod verifies and copies bindings and valid settings at startup, and today's events on the first write that day. Old files stay in place. Archive earlier daily logs yourself. Never add both copies of the same day together.
-[*] [b]The old version already ran on 42.23[/b]: it writes later records into the new folder, so both folders hold files with the same name, and this version pauses each of them (a duplicated identity file pauses Steam identity checks). Stop the server, back up both folders, then run scripts/upgrade_roots.py from GitHub: plan first, and apply only when nothing says BLOCK. It joins the two halves and writes the completion records; the old folder is left as it is, and every new-folder file it rewrites is copied to the backup folder first. Decide each BLOCK by hand using its reason; if apply stops midway, undo it using apply-log.txt and run plan again.
-[*] [b]Backups and rollback[/b]: stop the server and back up the world and both folders, including the .migrated.txt receipts. Conflicting copies without a receipt, missing files or damaged data can block Steam identity checks or writes. Do not delete the new file to force a fallback. Before downgrading, reconcile new entries and restore the latest data to the old location with the matching world. If you run the older version again, reconcile changes before upgrading again. Migrate from a clean cache copy; a previous receipt prevents automatic merging.
+[*] [b]Upgrade[/b]: the mod verifies and copies valid settings at startup, and today's events on the first write that day. Old files stay in place. Archive earlier daily logs yourself. Never add both copies of the same day together.
+[*] [b]The old version already ran on 42.23[/b]: it writes later records into the new folder, so both folders hold files with the same name, and this version pauses each of them (except the retired identity.txt and its receipt). Stop the server, back up both folders, then run scripts/upgrade_roots.py from GitHub: plan first, and apply only when nothing says BLOCK. It joins the two halves and writes the completion records; the old folder is left as it is, and every new-folder file it rewrites is copied to the backup folder first. Decide each BLOCK by hand using its reason; if apply stops midway, undo it using apply-log.txt and run plan again.
+[*] [b]Backups and rollback[/b]: stop the server and back up server accounts, the world and both folders, including the .migrated.txt receipts. Conflicting copies without a receipt, missing files or damaged data can block reads or writes to affected files. Do not delete the new file to force a fallback. Before downgrading, reconcile new entries and restore the latest data to the old location with the matching world. If you run the older version again, reconcile changes before upgrading again. Migrate from a clean cache copy; a previous receipt prevents automatic merging.
 [/list]
 === ⚙️ For mod authors
 Other mods can add stats, achievements, daily quests, Professions leaderboards and horde kinds on the server through MinidoracatQuest.v1. For a full example and field limits, see "給其他 MOD 的 API" (API for other mods) in the GitHub README:
@@ -796,7 +796,7 @@ https://github.com/Minidoracat/MinidoracatQuestFor42#給其他-mod-的-api
 === ⚠️ Known limitations
 [list]
 [*] [b]Anonymity only applies on this mod's leaderboard screens[/b]: the game lets clients read the save's shared data, so a modified client can see who is anonymous and every account's points.
-[*] [b]The character who finishes an action comes from the client[/b]: which character crafting, building, repairs or fishing are credited to follows the character the client sent in the vanilla action; the server still verifies identity and applies per-minute limits.
+[*] [b]The character who finishes an action comes from the client[/b]: which character crafting, building, repairs or fishing are credited to follows the character the client sent in the vanilla action; the server still checks the primary player's login name and applies per-minute limits.
 [*] [b]Distance is a straight line per minute[/b]: detours and back-and-forth count less; only the driver earns driving distance, not passengers; a jump too large for one minute (teleport) is ignored.
 [*] [b]Per-minute limits[/b]: each stat has a per-minute limit; anything above it does not count and is logged as an anomaly for admins.
 [*] [b]Corpses burnt on a campfire do not count[/b]: a campfire burns corpses on its square, but nobody can be credited with it; clearing corpses counts burials and corpses burnt with petrol and a lighter.
@@ -812,7 +812,8 @@ https://github.com/Minidoracat/MinidoracatQuestFor42#給其他-mod-的-api
 [*] [b]Results open on their own only for players at the spot[/b]: only players online, alive and within 50 tiles when the horde ends get them; players who left, died or were offline press "View results" on the Hordes page. With a controller you get a notice instead of the window.
 [*] [b]Hiding a horde is not saved[/b]: "Hide this horde" lasts until you log out; after you log in again the horde shows again.
 [*] [b]Mid-save import is partial[/b]: only kills, days survived and skill levels; crafting, distance, fishing and the rest count from when the mod is added.
-[*] [b]Player identity[/b]: on Steam servers a name is bound to its Steam account the first time it comes online; switching Steam accounts makes you a different player, and there is no way to unbind yet. No-Steam servers cannot stop someone respawning under another player's name; a modified client may take a name that has not come online to be bound yet.
+[*] [b]Multiplayer logins[/b]: sign in to the same server account from another Steam account to keep your progress, spending rights and notifications. No transfer request or verification tool is needed. Different server logins keep separate quests and points. Leave the old identity.txt in your backups. With an older Economy version, exchange pauses. Held exchanges resume with their original transaction IDs after both mods are updated.
+[*] [b]Keep login names private to their owners[/b]: do not reassign a deleted login. Recreating it can give the new player the original progress. Lua cannot always confirm the original login when respawning or using Host. If the name changes during play, reconnect.
 [*] [b]Event logs keep growing[/b]: see "Data and backups".
 [*] [b]Squad contracts are multiplayer only[/b]: single player has no Squad contracts page, and the achievements page leaves out "Contractor".
 [*] [b]A squad that breaks up for lack of players uses no daily contract[/b]: the stakes come back and the day's count stays, so the same player can start one again and again; each player can be in one contract at a time.

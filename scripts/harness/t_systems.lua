@@ -170,7 +170,7 @@ return function(T)
                 Qq.ensure(a, user, T.now)
                 for i = 1, 3 do if isXp(a.day.quests[i]) then gen = gen + 1 end end
                 if isXp(a.day.quests[1]) then a.day.quests[1].stat = "mech.none" end   -- so the swap may pick it again
-                Qq.swap(a, user, 1)
+                Qq.swap(a, user, 1, nil, nil)
                 if isXp(a.day.quests[1]) then swapped = swapped + 1 end
             end
             return gen, swapped
@@ -548,7 +548,7 @@ return function(T)
         push(Q, "bob", "zombie.kills", zk.tiers[4])
         T.check(acc.achv.zombie_kills == 4 and acc.titles.zombie_kills_4 == true and type(acc.titleSrc) == "table"
             and acc.titleSrc.zombie_kills_4 == "a:zombie_kills:4", "the tier IV title records its source")
-        local st = Q.Sync.state("bob", acc)
+        local st = Q.Sync.state("bob", acc, b)
         T.check(type(st.titleSrc) == "table" and st.titleSrc.zombie_kills_4 == "a:zombie_kills:4", "state carries titleSrc")
         Q = boot({ keepGmd = true, keepFiles = true })
         acc = Q.Store.account("bob")
@@ -605,7 +605,7 @@ return function(T)
     -- ===================== Exchange =====================
     section("exchange", function()
         local credits, results = {}, {}
-        local fake = { v1 = { API_MAJOR = 1, API_REVISION = 1, registerSource = function(spec)
+        local fake = { v1 = { API_MAJOR = 1, API_REVISION = 1, CAPABILITIES = { loginNameOnly = true }, registerSource = function(spec)
             T.check(spec.modId == "MinidoracatQuestFor42" and spec.reasonCodes[1] == "mq_exchange", "registerSource spec")
             return { credit = function(u, cur, n, opts)
                 credits[#credits + 1] = { u = u, cur = cur, n = n, rid = opts.requestId, reason = opts.reasonCode }
@@ -643,6 +643,20 @@ return function(T)
         local n = #credits
         T.tick(20)
         T.check(#credits == n, "no retry before the hour")
+        fake.v1.CAPABILITIES = nil
+        Q.Exchange.init()
+        T.advance(3600000)
+        T.tick(2)
+        r = cmd(a, "exchange", { amount = 10 }, 3100)
+        T.check(r and r.code == "ECONOMY_MISSING" and #credits == n and #acc.ex.queue == 1 and acc.points.balance == 430
+            and Q.Store.root().exchange.pending.alice, "older Economy: no fresh debit, retry, refund or new credit")
+        fake.v1.sourceStatus = function() return { enabled = true, dailyMintCap = 0 } end
+        local paused = Q.Exchange.status(T.now)
+        T.check(paused.ecOutdated and not paused.ecAvailable and paused.warn == nil and paused.ecCap == nil,
+            "an outdated Economy needs an update, not a cap change")
+        fake.v1.sourceStatus = nil
+        fake.v1.CAPABILITIES = { loginNameOnly = true }
+        Q.Exchange.init()
         T.advance(3600000)
         T.tick(2)
         T.check(#credits == n + 1 and credits[n + 1].rid == "ex:alice:2" and #acc.ex.queue == 0, "hourly retry keeps the requestId")
@@ -661,7 +675,7 @@ return function(T)
         r = cmd(a, "exchange", { amount = 40 }, 3100)
         T.check(r and r.code == "EXCHANGE_DAY_LIMIT", "quota counts paid + queued")
         r = admin(a, "ex.status")
-        T.check(r and r.ok and r.ecAvailable == true and r.todayCoins == 70 and r.min == 10, "ex.status")
+        T.check(r and r.ok and r.ecAvailable == true and not r.ecOutdated and r.todayCoins == 70 and r.min == 10, "ex.status")
         T.check(r.estimate == 70 and r.ecCap == nil and r.ecUsed == nil and r.ecEnabled == nil and r.warn == "unknown",
             "no sourceStatus: Economy limits unknown")
         local ss = nil
@@ -699,7 +713,7 @@ return function(T)
         r = cmd(c, "exchange", { amount = 20 }, 3100)
         T.check(r and r.code == "ECONOMY_MISSING" and Q.Store.account("carol").points.balance == 100, "no economy: exchange off")
         r = Q.Exchange.status(T.now)
-        T.check(r.ecCap == nil and r.warn == nil and r.ecAvailable == false, "no economy: no cap warning")
+        T.check(not r.ecOutdated and r.ecCap == nil and r.warn == nil and r.ecAvailable == false, "no economy: no cap warning")
         Q = boot({ sp = true, economy = fake })
         T.check(not Q.Exchange.available(), "single player: exchange off")
     end)
@@ -709,7 +723,7 @@ return function(T)
     -- (CACHE_TTL_MS) stood between it and a second exchange. Now the exchange is a spend (Server: spendSeq).
     section("exchange: the same request again never exchanges twice", function()
         local credits = {}
-        local fake = { v1 = { API_MAJOR = 1, API_REVISION = 1, registerSource = function()
+        local fake = { v1 = { API_MAJOR = 1, API_REVISION = 1, CAPABILITIES = { loginNameOnly = true }, registerSource = function()
             return { credit = function(u, cur, n, opts)
                 if credits.fail then return { ok = false, error = "cap_exceeded" } end
                 credits[#credits + 1] = { n = n, rid = opts.requestId }
@@ -1041,7 +1055,7 @@ return function(T)
         T.check(first and first.full and first.map.bob == worn and T.lastOf(a, "titles").u == "carol",
             "logging in brings the worn titles of everyone online; the others get the newcomer's entry")
         local at = acc.titleAt and acc.titleAt[worn]
-        local st = Q.Sync.state("bob", acc)
+        local st = Q.Sync.state("bob", acc, b)
         T.check(at ~= nil and st.titleAt[worn] == at and type(st.titles[1]) == "string",
             "state carries titleAt next to the unchanged titles id list")
         r = admin(a, "achv.revoke", { user = "bob", achId = "zombie_kills", tier = 0, reason = "test" })

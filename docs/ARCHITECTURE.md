@@ -9,7 +9,7 @@
 - **多人專用伺服器為主，單機也能用**：SP 的 `sendServerCommand` 是 no-op，回覆經 `Net.send` 直接呼叫客戶端接收函式（KnoxPass 寫法）；SP 一律視為管理員；兌換在 SP 關閉（經濟系統只支援多人）。
 - **Lua 原始碼只用 ASCII**。顯示文字走翻譯鍵：`IGUI_MQ_*`（`IG_UI.json`）、`Sandbox_MinidoracatQuest_*`（`Sandbox.json`）。伺服器只送鍵與參數，不送成品字串。
 - **Kahlua**：沒有 `next`、`xpcall`、`math.random`（亂數用 `ZombRand` 或本 MOD 的種子亂數）；`table.sort` 的比較器必須嚴格弱序、不得對同一元素回 true；`os.date` 固定 UTC；`getTimestampMs()` 是現實時間。`verify_mod.py` 會掃。
-- **玩家身分**照家族 `conventions.md`「玩家身分」：授權、記帳、推播一律經 `Identity.principal(player)`，綁定表放伺服器私有檔，不放 Global ModData。
+- **玩家身分**：見 §5.2。進度、未讀、消費、推播一律按原登入名。遊戲的登入、白名單與管理角色設定不變。
 - **安全邊界**：每個指令都在伺服器重新檢查欄位型別、範圍、權限；限流與冷卻在伺服器做，客戶端節流只是體驗。
 
 ## 1. 設計稿沒寫清楚、已在這裡裁定的細節
@@ -60,7 +60,7 @@
 | `lua/shared/MinidoracatQuest/Sandbox.lua` | Core | 沙盒讀值（§9） |
 | `lua/shared/MinidoracatQuest/Catalog.lua` | Catalog | 統計、成就、任務樣板、每週樣板、共同目標、新手、連續、稱號、榜單、內建城鎮、預設設定（§4） |
 | `lua/server/MinidoracatQuest/Store.lua` | Core | Global ModData 共用表與 16 張帳號表、帳號存取、遷移 |
-| `lua/server/MinidoracatQuest/Identity.lua` | Core | `principal(player)`，移植 Safehouse 的上線綁定，綁定表寫私有檔 |
+| `lua/server/MinidoracatQuest/Identity.lua` | Core | `principal(player)`，辨識主玩家登入名與同一物件改名 |
 | `lua/server/MinidoracatQuest/Clock.lua` | Core | 日界線、週界線、經濟系統 `rewardDay` 探測 |
 | `lua/server/MinidoracatQuest/Audit.lua` | Core | `writeLog` 稽核、拒絕聚合、共用表的稽核環（500 筆） |
 | `lua/server/MinidoracatQuest/EventLog.lua` | Core | 每日事件記錄檔（緩衝、定時寫出） |
@@ -295,9 +295,9 @@ donate = { enabled = false, target = 10000, min = 10, day = 6, time = "21:00", p
 ### 3.5 私有檔
 
 - 私有目錄：`<cachedir>/mod_storage/minidoracatquestfor42/MinidoracatQuest/<serverKey>/`（`getModStorage()`，`versionMin=42.23.0`）；42.22.2 以前的舊根 `<cachedir>/Lua/MinidoracatQuest/<serverKey>/` 只在轉存時讀。`serverKey`：專服用 `getServerName()`，單人用 `sp_<getWorld():getWorld()>`，`[%w_-]` 以外換成 `_`，取不到時用 `default`。
-- `identity.txt`、當日事件和 `config.json` 逐檔轉存。只剩舊檔時，先讀完並驗證，複製至新根、全文讀回相符，最後才寫並驗證 `<檔名>.migrated.txt`。收據含相對檔名、歷史行數及校驗值；可編輯的設定不固定內容，後兩欄為 0。雙根無收據、收據不符或有收據缺新檔時拒絕讀寫該檔，不刪檔、不回退。舊根留作凍結備份，切回前須停服核對變更。
-- 舊版（0.10.0 以前）已在 42.23 跑過：`getFileWriter` 追加只寫現根、讀取在現根有檔後不再退回舊根（42.23.0 `Lua/ModStorage.java:175-185,217-231`），留下同名、無收據的兩根，本版照上條拒用。離線用 `scripts/upgrade_roots.py` 合併，驗證照讀取端（`Identity.applyLine`、`EventLog.validEvent`、`Config` 單一 BOM、`Hordes` 的 marks 與 seq、`Util.decode`：數字一律轉 double 且須有限、深度 16、不收 NaN、未配對的高代理逸出與原文 U+007F；工具另外從嚴擋原文 U+0080～U+009F、重複鍵，marks 擋 U+0080 以上的 `\u` 逸出，因為 Kahlua 會把它拆成多個字元），兩根須是同一個 Zomboid 資料夾裡同一台伺服器的 `Lua/MinidoracatQuest/<伺服器>` 與 `mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器>`：journal（`identity.txt`、`events-*.json`）舊根在前、現根在後，兩半都不得為空或有孤立 CR，現根每列時間必須晚於舊根最後一列（相等也擋，順便擋下已合併過的檔）、同名不得綁兩個 SID、合併後不超過 200,000／1,000,000 列；整檔（`config.json`、`marks.json`、`horde-seq-*.txt`）留現根，內容不同而舊根較晚改、序號倒退或不在 1～4294967294 就 BLOCK；`defaults.json`、`status.json`、`report-*.json` 只寫不讀。已有收據的檔照 `Store.readPrivate` 驗收據（路徑、列數、`Util.hash` 以 UTF-16 單位累加）並照讀取端驗整份現根檔，孤兒收據、收據不符、舊根 journal 不等於收據那段前綴都 BLOCK。apply 先照兩根重算、與 plan.json 逐項一致才動手（POSIX 上要求以現根檔擁有者執行）；舊根不動，和 `St.adopt` 一樣留作凍結備份。journal 先把現根原檔複製到 `<backup>/current/`，再以排他暫存檔＋`os.replace` 換成合併檔，最後寫收據（n＝舊根列數，前 n 列就是舊根）；整檔只寫 n＝0 的收據。每步動手前記 `apply-log.txt`，中途停下時沒有收據的檔照樣被拒用。
-- `identity.txt`：啟動時載入；空、格式錯、同名身分衝突或超過 200,000 行拒絕整表。新綁定寫在伺服器私有檔，核對位置與內容後才發布；未確認的名字不得取用 Steam 身分。無法確認整表時停用 Steam 驗證，非 Steam 仍依登入名。
+- 當日事件和 `config.json` 逐檔轉存。只剩舊檔時，先讀完並驗證，複製至新根、全文讀回相符，最後才寫並驗證 `<檔名>.migrated.txt`。收據含相對檔名、歷史行數及校驗值；可編輯的設定不固定內容，後兩欄為 0。雙根無收據、收據不符或有收據缺新檔時拒絕讀寫該檔，不刪檔、不回退。舊根留作凍結備份，切回前須停服核對變更。
+- 舊版（0.10.0 以前）已在 42.23 跑過：`getFileWriter` 追加只寫現根、讀取在現根有檔後不再退回舊根（42.23.0 `Lua/ModStorage.java:175-185,217-231`），留下同名、無收據的兩根，本版照上條拒用。離線用 `scripts/upgrade_roots.py` 合併，驗證照讀取端（`EventLog.validEvent`、`Config` 單一 BOM、`Hordes` 的 marks 與 seq、`Util.decode`：數字一律轉 double 且須有限、深度 16、不收 NaN、未配對的高代理逸出與原文 U+007F；工具另外從嚴擋原文 U+0080～U+009F、重複鍵，marks 擋 U+0080 以上的 `\u` 逸出，因為 Kahlua 會把它拆成多個字元），兩根須是同一個 Zomboid 資料夾裡同一台伺服器的 `Lua/MinidoracatQuest/<伺服器>` 與 `mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器>`：journal（`events-*.json`）舊根在前、現根在後，兩半都不得為空或有孤立 CR，現根每列時間必須晚於舊根最後一列（相等也擋，順便擋下已合併過的檔）、合併後不超過 1,000,000 列；整檔（`config.json`、`marks.json`、`horde-seq-*.txt`）留現根，內容不同而舊根較晚改、序號倒退或不在 1～4294967294 就 BLOCK；`defaults.json`、`status.json`、`report-*.json` 只寫不讀。已有收據的檔照 `Store.readPrivate` 驗收據（路徑、列數、`Util.hash` 以 UTF-16 單位累加）並照讀取端驗整份現根檔，孤兒收據、收據不符、舊根 journal 不等於收據那段前綴都 BLOCK。apply 先照兩根重算、與 plan.json 逐項一致才動手（POSIX 上要求以現根檔擁有者執行）；舊根不動，和 `St.adopt` 一樣留作凍結備份。journal 先把現根原檔複製到 `<backup>/current/`，再以排他暫存檔＋`os.replace` 換成合併檔，最後寫收據（n＝舊根列數，前 n 列就是舊根）；整檔只寫 n＝0 的收據。每步動手前記 `apply-log.txt`，中途停下時沒有收據的檔照樣被拒用。
+- `identity.txt` 及其收據是舊版的私有綁定檔。遊戲和離線工具都不再讀寫或合併；舊檔留在原處隨世界成套備份。帳號資料原本就以登入名存在 Global ModData，不重建、改名或搬移。
 - 每日記錄在該日第一次寫入時驗證歷史。追加以實際位元組位置核對完整行，只重送未確認的尾段；半行或不相符停寫，其他日期獨立。緩衝上限 2,000 筆，未寫出的事件不跨程序保留，不能用作發獎帳本。
 - `marks.json` 和兩個 `horde-seq-*.txt` 也是可變檔，首次使用時驗證、轉存並記收據。標記無法確認時只維護記憶體；序號任一槽讀取失敗時不分配新序號。輪替覆寫中斷留下的空槽仍由另一槽復原。
 - `events-YYYYMMDD.json`：§1 C14。行格式 `{"t":<ms>,"k":"<kind>","u":"<user>",…}`，kind：`quest_done`、`week_done`、`goal_paid`、`streak`、`achv`、`points`、`exchange`、`season`、`admin`、`over`、`revoke`、`hide`、`horde`（屍潮結束：`{ id, state, why, spawned, killed }`，沒有 `u`）。
@@ -388,8 +388,9 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 
 ### 5.2 Identity（Core）
 
-- `Identity.principal(player)` → user 或 nil。`Identity.tick(now)`、`Identity.onNewGame(player)`。
-- `Identity.steamMode`、`Identity.sidOf` 可被 E2E 覆寫。
+- `Identity.principal(player)` → 原登入名或 nil。只收主玩家，不收動物或分割畫面的其他座位。多人用伺服器玩家物件的 `getUsername()`，區分大小寫、不裁切、不套用新註冊過濾器。名稱不可為空白、含控制字元或超過 64 字元。單人沿用原帳號。
+- 多人先用 `getPlayerByOnlineID` 確認是伺服器登記的同一物件，排除建立人物時尚未連線的暫時角色，再記住初次觀察的名稱；之後不符就拒絕此物件。指令即時檢查，另每秒掃描在線名單、釋放離線物件。重生或重連不繼承舊物件。登入名不是驗證憑據，純 Lua 無法保證同名刪帳重建、重生或遊戲內主持時的原登入者（42.23.0：IsoPlayer.java:6427、UdpConnection.java:325、CreatePlayerPacket.java:296）。
+- 任意指令的 `result` 首次回 `IDENTITY_UNVERIFIED` 就清除舊畫面、停止自動重試、忽略延遲推播，重新加入後重送 hello。沒有額外授權介面或辨識資訊。管理權仍查目前角色，延後完成的報表在送出時再查。
 
 ### 5.3 Clock（Core）
 
@@ -419,7 +420,7 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 
 - `Net.send(player, cmd, payload)`：MP 用 `sendServerCommand(player, MODULE, cmd, payload)`；SP 直呼 `MinidoracatQuest.Client.receive(cmd, payload)`。
 - `Net.toUser(user, cmd, payload)`：送給在線、身分通過的該帳號。`Net.broadcast(cmd, payload)`：送給所有身分通過的在線玩家。
-- `Sync.state(user, acc)` → `state` payload（§6.3）。`Sync.dirty(user, part)`：part ∈ `day`、`week`、`goal`、`points`、`achv`、`streak`、`newbie`、`trk`、`pins`、`hordes`、`contracts`、`all`；`user = nil` 標給所有開著視窗或追蹤面板的人。`contracts` 和 `hordes` 一樣走 `delta`，開著視窗與只開追蹤面板的人都收。
+- `Sync.state(user, acc, player)` → `state` payload（§6.3），管理權取決於該次收件者的角色，未讀數來自帳戶。`Sync.dirty(user, part)`：part ∈ `day`、`week`、`goal`、`points`、`achv`、`streak`、`newbie`、`trk`、`pins`、`hordes`、`contracts`、`all`；`user = nil` 標給所有開著視窗或追蹤面板的人。`contracts` 和 `hordes` 一樣走 `delta`，開著視窗與只開追蹤面板的人都收。
 - `Sync.tick(now)`：每秒最多一輪，一輪只走一次在線名單。開著視窗（`watch`）的人收 `delta`，`delta` 帶不了的部分改送完整 `state`；只開追蹤面板（`track`）的人只收追蹤中的進度：有追蹤那一格的 `day`／`week`、`trk`、`pins`，以及 `hordes`（追蹤面板的屍潮列）與 `contracts`（追蹤面板的合約列）（`all`、`events` 仍送完整 `state`）；兩者都沒有的人只收 `unseen`。
 - 追蹤：`Sync.track(user, on)`、`Sync.pin(acc, user, id, on)` → ok, code（加入時檢查 `Sync.pinValid`：今天／本週還在進行的格、還有下一級的非隱藏成就；滿 5 個回 `TOO_MANY_PINS`；拿掉一律成功）、`Sync.unpin(acc, user, id, prefix)`（換日 `"d"`、換週 `"w"` 用 prefix 一次清掉；`Quests.swap` 清掉那一格；`Achievements.unlock` 到最高級清掉該成就）。`Sync.trk(acc)` → `{ [achId] = { t, v } }`：追蹤中成就的已解鎖等級與數值（scope `life` 取這條命，其餘取累計）。`Stats.listen("track")` 只在變動的統計屬於追蹤中的成就時標 `trk`（`Sync.pinStats`，熱路徑只查表）。
 - 稱號：`Sync.titles()` → `map, colors`：在線玩家 `{ [user] = titleId }` 與其中顏色還沒到期的 `{ [user] = { c, cu } }`；`Sync.titleChanged(user, acc)` 對所有人廣播 `titles { u, t, c, cu }`（`c`／`cu` 只在顏色還沒到期時帶；`hello`、`title` 指令、`titleColor` 指令、`Achievements.revoke` 拿掉戴著的稱號時）。到期時伺服器不另外推，客戶端照伺服器時鐘換回金色。
@@ -438,14 +439,14 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 ### 5.8 Systems 模組（Systems 擁有）
 
 - `Quests.ensure(acc, user, now)`：換日／換週時處理過期、連續天數結算、產生新任務、共同目標換週，回傳是否有變；換了任務清單就標 `all`（delta 只帶進度，不帶 `tid`／`target`，開著視窗的人改收完整 `state`）。`hello`、`Stats` 監聽、`Quests.tick` 都會呼叫。
-- `Quests.swap(acc, user, slot, pay, at)` → ok, code。`at`（選填）＝玩家看到的那一格任務的 `startMs`，格子裡已經是別的任務回 `STALE`。免費次數還有時照舊；用完後是付費（`shop.swap`）：關閉或 `day.paid >= perDay` → `NO_SWAPS`，`pay ~= pts` → `PRICE_CHANGED`，先抽到新任務才 `Points.pay(…, "swap", 舊 tid)`（抽不到不扣），成功 `day.paid + 1`；亂數種子含 `day.paid`（付費時 `day.swaps` 一直是 0）。`Quests.setPrefs(acc, list)` → ok, code。
+- `Quests.swap(acc, user, slot, pay, at)` → ok, code。`at`（選填）＝玩家看到的那一格任務的 `startMs`，格子裡已經是別的任務回 `STALE`。免費次數還有時照舊；用完後付費（`shop.swap`）：關閉或 `day.paid >= perDay` → `NO_SWAPS`，`pay ~= pts` → `PRICE_CHANGED`，先抽到新任務才 `Points.pay(…, "swap", 舊 tid)`（抽不到不扣），成功 `day.paid + 1`；亂數種子含 `day.paid`（付費時 `day.swaps` 一直是 0）。`Quests.setPrefs(acc, list)` → ok, code。
 - `Quests.rollStreak`（換日）：`missed`＝`last` 之後漏掉的日子（最多看 3 天）。`grace`＝本週寬限還沒用（只看昨天那一週）；`need = #missed −（grace 有 1）`；`#missed > 2` 或 `need > streak.shield` → 歸零，保護不扣；否則由舊到新補記，昨天那天有寬限時記 `grace`，其餘記 `shield` 並扣保護。沒買保護的人和以前一樣。
 - `Shop.buyShield(acc, user, pay, now)`：`SHOP_OFF`／`SHIELD_HELD`（手上已有）／`SHIELD_WEEK`（這週買滿 `perWeek`）／`PRICE_CHANGED`／`NOT_ENOUGH_POINTS`。`Shop.buyTitle(acc, user, id, pay)`：id 只能是 `spend_1`～`spend_4` 或本季的 `s<目前季數>_patron`（`season > 0`），否則 `NOT_FOUND`；`TITLE_OWNED`／`PRICE_CHANGED`／`NOT_ENOUGH_POINTS`；成功 `Store.grantTitle(acc, id, "shop:" .. id)`，不自動戴上。客戶端一律送它顯示的價格 `pay`，和伺服器設定不同就拒絕（管理員剛改價時不會照舊價扣）。
 - 稱號顏色（團體玩法設計稿 2026-11-12 第 4 節，服主 2026-11-13 選租用）：`Shop.titleColor(acc, user, c, pay, now)`（指令 `titleColor`）：`c == ""` 改回金色（`pay` 要是 0，否則 `BAD_ARGS`；不收積分、剩下的時間不退；設定關掉時也能改回）；否則 `shop.color` 關閉 → `SHOP_OFF`、不是 `Contract.TITLE_COLORS`（blue、green、purple、red、white）之一 → `BAD_ARGS`、`pay ~= pts` → `PRICE_CHANGED`、`Points.pay(…, "color", c)` 不夠 → `NOT_ENOUGH_POINTS`；成功 `acc.titleColor = { c, untilMs = now + days }`（還沒到期再換也從現在重新算）並 `Sync.titleChanged`。`Shop.colorSoon(acc, user, now)`（`hello` 時）：還剩一天以內、這次租用還沒通知過 → 個人通知 `colorSoon { c, untilMs }`，在那次租用的表記 `told`。排行榜上的稱號不帶顏色。
 - `Quests.tick(now)`：換日時處理全服任務、共同目標結算發獎（達成時貢獻 ≥ minContrib 的帳號各得 pts），並對開著視窗的玩家呼叫 `ensure`，視窗在重置那一刻就換成新任務。
 - `Achievements.list()` → `list, byStat, all`：合併內建、自訂、facade 的有效清單（含設定覆寫的門檻）；`all` 是 id → 定義，含停用的（撤銷用）。每個定義帶 `defTitles`（定義本身的稱號，撤銷時給沒有 `titleSrc` 的舊稱號用）。`Achievements.evaluate(acc, user, opts)`：判定所有統計相關的成就，`opts.quiet` 時不通知、不發本季積分（只發累計）。`Achievements.revoke(user, achId, toTier, reason, actor)`：停用的成就也能撤（服主 2026-10-27）；刪 `titleSrc` 是 `a:<achId>:<被撤的級>` 的稱號，沒有紀錄的稱號另刪那一級現在設定的 id 與 `defTitles` 的 id（有別的來源紀錄的不刪）。
 - `Import.baseline(acc, user, player)`：每個帳號一次（`hello` 時）。目前角色的擊殺數、存活天數、35 個技能等級寫進 `total`，擊殺數也寫進 `life`（原版的擊殺數是這個角色的，不殺生天數靠它判斷）；符合的成就安靜解鎖。其他統計沒有舊值，從裝上那天開始算。
-- `Exchange.init()`：`OnServerStarted` 探測 `MinidoracatEconomy.v1` 並 `registerSource({ modId = "MinidoracatQuestFor42", nameKey = "IGUI_MQ_Name", displayName = { EN = "Quests & Achievements" }, currencies = { "survivor" }, reasonCodes = { "mq_exchange" } })`。經濟系統的管理台用 `IGUI_MinidoracatEconomy_Reason_<原因碼>` 顯示原因（`ECWidgets.lua` `U.reasonText`，找不到鍵才寫「其他模組的原因：<碼>」）；這個鍵放在本 MOD 的 16 種語言翻譯檔，原因碼加 `mq_` 前綴，避免和其他整合來源的碼共用同一個鍵。`Exchange.available()`。`Exchange.request(acc, user, amount, sseq, rid)` → ok, code, { state, coins }。`Exchange.made(acc, sseq, rid)` → { state, coins } 或 nil（`exchange` 指令的 `done`，規則在 §5.10）。`Exchange.tick(now)`：排隊重試，有一筆結束就標記 `points` 與 `exchange` 要重送。
+- `Exchange.init()`：`OnServerStarted` 探測 `MinidoracatEconomy.v1`，須支援 `CAPABILITIES.loginNameOnly == true` 才可兌換；缺席或版本不符不新增扣點、不重送、不退款，已排隊交易保留 `ex:<登入名>:<序號>`。就緒後才 `registerSource({ modId = "MinidoracatQuestFor42", nameKey = "IGUI_MQ_Name", displayName = { EN = "Quests & Achievements" }, currencies = { "survivor" }, reasonCodes = { "mq_exchange" } })`。經濟系統的管理台用 `IGUI_MinidoracatEconomy_Reason_<原因碼>` 顯示原因（`ECWidgets.lua` `U.reasonText`，找不到鍵才寫「其他模組的原因：<碼>」）；這個鍵放在本 MOD 的 16 種語言翻譯檔，原因碼加 `mq_` 前綴，避免和其他整合來源的碼共用同一個鍵。`Exchange.available()`。`Exchange.request(acc, user, amount, sseq, rid)` → ok, code, { state, coins }。`Exchange.made(acc, sseq, rid)` → { state, coins } 或 nil（`exchange` 指令的 `done`，規則在 §5.10）。`Exchange.tick(now)`：排隊重試，有一筆結束就標記 `points` 與 `exchange` 要重送。
 - `Seasons.current()`、`Seasons.tick(now)`、`Seasons.previewLength(days)` → `{ endMs, nextStartMs }` 或 nil, code（新結算時刻至少在 24 小時後）、`Seasons.applyLength(days, actor)`、`Seasons.review()`、`Seasons.exclude(user, on, reason, actor)`、`Seasons.confirm(actor)`。
 - `Boards.dirty(stat)`、`Boards.dirtyAll()`（`Config.apply`／`undo` 動到 `boards.*` 時呼叫：所有榜在接下來的 tick 重算，之後照新間隔排）、`Boards.tick(now)`（每 tick 最多重排一個榜）、`Boards.page(boardId, period, user, admin)`、`Boards.setHidden(user, on, reason, actor)`。
 - `Balance.given(tid, now)`、`Balance.swapped(tid, now)`（換掉的那個樣板）、`Balance.done(tid, startMs, doneMs)`、`Balance.report(now)`：完成率＝done ÷（given − swaps），分母 0 時 `rate` 為 nil；每日樣板看近 7 天，每週樣板只看上一個已結束的週；(given − swaps) ≥ `Balance.MIN_GIVEN`（10）才給建議。
@@ -575,7 +576,7 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 | `season.confirm` | — | — |
 | `event.add` | `name: text`、`theme: str`、`mult: num`、`startMs: num`、`endMs: num` | `id` |
 | `event.remove` | `id: int` | — |
-| `ex.status` | — | `enabled`、`rate`、`perDay`、`todayCoins`、`estimate`（今天以前 7 個日曆天的平均，沒兌換的日子算 0；這 7 天都沒有兌換時用今天的量；乘上未來 24 小時最高的活動倍率）、`ecAvailable`、`ecCap`（拿不到為 nil） |
+| `ex.status` | — | `enabled`、`rate`、`perDay`、`todayCoins`、`estimate`（今天以前 7 個日曆天的平均，沒兌換的日子算 0；這 7 天都沒有兌換時用今天的量；乘上未來 24 小時最高的活動倍率）、`ecAvailable`、`ecOutdated`（需更新經濟系統時為 true，暫停兌換時不顯示額度警告）、`ecCap`（拿不到為 nil） |
 | `anom.list` | `days: int` | `rows = { { at, user, stat, n, ceil } }` |
 | `acct.view` | `user: str` | 帳號摘要（三個積分、成就數、異常數、隱藏狀態） |
 | `achv.revoke` | `user: str`、`achId: str`、`tier: int`、`reason: text` | — |
@@ -750,7 +751,7 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 | 項目 | 定案 |
 |---|---|
 | 未知指令 | 回 `BAD_ARGS` |
-| `Sync.provider(part, fn)` | `fn(acc, user, now)` 回傳 `state` 的該欄位；沒登記的欄位省略 |
+| `Sync.provider(part, fn)` | `fn(acc, user, now, admin)` 依收件者自身的管理資格回傳 `state` 的該欄位；沒登記的欄位省略 |
 | `catalog.overrides` | 送整份 `config.overrides`（含 `difficulty`） |
 | 任務目標區間 | 一律陣列 `{ min, max }`（樣板與 `daily.pool`／`weekly.pool` 同形狀） |
 | mutation 回覆 | 玩家 mutation 成功時 Server 先送 `result` 再送 `state`；query 成功不送 `result`，只送該查詢的推送 |

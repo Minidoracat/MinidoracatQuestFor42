@@ -248,6 +248,49 @@ return function(T)
     local ids = { "daily", "weekly", "achievements", "boards", "records", "exchange", "settings" }
     for _, id in ipairs(ids) do W.select(id) end
     check(#errors == 0, "no-state layouts ran clean " .. tostring(errors[1]))
+    local function drew(page, s)
+        for i = 1, page.canvas.n do if page.canvas.ops[i].s == s then return true end end
+        return false
+    end
+    getPlayerScreenLeft, getPlayerScreenTop, getPlayerData = function() return 0 end, function() return 0 end, function() end
+    do
+        for _, withCorpse in ipairs({ false, true }) do
+            push("state", { v = 1, user = "alice", now = T.now, points = { balance = 9 },
+                hordes = { cur = { id = "h", state = "active", x = 21, y = 9, wave = 1 } } })
+            if withCorpse then push("corpseMark", { mark = { x = 12, y = 9, z = 0, state = "walker" } }) end
+            check(MQ.HordeMap.zoneProvider()[1], "the previous login sees the active zone")
+            C.onGameStart()
+            check(not MQ.HordeMap.zoneProvider()[1] and not MQ.HordeMap.markerProvider(0), "no previous map data at login")
+            T.tick(1)
+        end
+        push("state", { v = 1, user = "alice", admin = false, now = T.now, points = { balance = 77 }, achv = {} })
+        push("corpseMark", { mark = { x = 12, y = 9, z = 0, state = "walker" } })
+        check(C.state.points.balance == 77 and MQ.CorpseMark.mark, "a logged-in player sees a balance and a map mark")
+        push("result", { ok = false, command = "hello", code = "IDENTITY_UNVERIFIED" })
+        for _, id in ipairs(ids) do
+            W.select(id)
+            local page = W.pages[id]
+            check(drew(page, D.codeText("IDENTITY_UNVERIFIED")) and not drew(page, getText("IGUI_MQ_UI_Loading")),
+                id .. ": a rejected login shows the error instead of loading indefinitely")
+        end
+        local ach = W.pages.achievements.canvas
+        local count = false
+        for i = 1, ach.n do
+            if string.find(ach.ops[i].s or "", "IGUI_MQ_UI_Count", 1, true) then count = true end
+        end
+        check(not count and not C.state and not MQ.CorpseMark.mark, "no invented achievement count or old corpse after refusal")
+        local text
+        W.balRender({ width = 180, height = 28, drawText = function() end, drawTextRight = function(_, s) text = s end })
+        check(text == "--", "an unavailable balance must not look like a zero balance")
+        W.open("settings")
+        check(C.helloCode == "IDENTITY_UNVERIFIED" and not C.helloWaiting, "reopening a window does not restart a refused hello")
+        local sent = #T.clientSent
+        W.close()
+        check(#T.clientSent == sent, "closing after a refusal sends no more requests")
+        W.open("daily")
+        C.onGameStart()
+        T.tick(1)
+    end
     local cat = MQ.Catalog
     local a2 = cat.achievements[2]
     local now = T.now
@@ -400,10 +443,6 @@ return function(T)
     check(navHas("exchange") and W.balBtn:isVisible(), "Exchange and the balance button come back when exchange is available again")
 
     T.section("client UI: player pages - swap ask, thousands separator, pins, prefs cap, import note")
-    local function drew(page, s)
-        for i = 1, page.canvas.n do if page.canvas.ops[i].s == s then return true end end
-        return false
-    end
     W.select("daily")
     local dp = W.pages.daily
     MQ.PageDaily.layout(dp)
@@ -893,7 +932,6 @@ return function(T)
 
     T.section("client UI: tracker panel")
     local Hd = MQ.Hud
-    getPlayerScreenLeft, getPlayerScreenTop, getPlayerData = function() return 0 end, function() return 0 end, function() end
     local inv = { shown = true, x = 200 }
     function inv:isVisible() return self.shown end
     function inv:getX() return self.x end

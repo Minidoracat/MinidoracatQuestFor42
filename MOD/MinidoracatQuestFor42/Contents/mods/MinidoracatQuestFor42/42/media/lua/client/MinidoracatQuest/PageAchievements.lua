@@ -196,16 +196,17 @@ function P.layout(page)
     local w = D.contentW(page) - 2 * PAD
     local x, y = PAD, PAD
     local s = C.state
-    local achv = s and type(s.achv) == "table" and s.achv or {}
-    local defs = P.visible(C.defs(), achv)
-    local got, total, byCat = P.counts(defs, achv)
-    y = b:header(x, y, x + w, getText("IGUI_MQ_UI_Achievements"),
-        { { getText("IGUI_MQ_UI_Count", tostring(got), tostring(total)), D.EXTRA.gold } })
     if s == nil then
+        y = b:header(x, y, x + w, getText("IGUI_MQ_UI_Achievements"), nil)
         y = D.waiting(page, b, x, y, w)
         D.finish(page, y)
         return
     end
+    local achv = type(s.achv) == "table" and s.achv or {}
+    local defs = P.visible(C.defs(), achv)
+    local got, total, byCat = P.counts(defs, achv)
+    y = b:header(x, y, x + w, getText("IGUI_MQ_UI_Achievements"),
+        { { getText("IGUI_MQ_UI_Count", tostring(got), tostring(total)), D.EXTRA.gold } })
     page.cat = page.cat or "all"
     local cats = P.categories(defs)
     local found = page.cat == "all"

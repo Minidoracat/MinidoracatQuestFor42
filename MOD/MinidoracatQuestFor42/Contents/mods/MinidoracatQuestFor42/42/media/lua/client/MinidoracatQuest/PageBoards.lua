@@ -498,6 +498,11 @@ function P.layout(page)
     local b = D.begin(page.canvas)
     local w = D.contentW(page) - 2 * PAD
     local x, y = PAD, PAD
+    if C.helloCode == "IDENTITY_UNVERIFIED" then
+        y = b:header(x, y, x + w, getText("IGUI_MQ_UI_Boards"), {})
+        D.finish(page, D.waiting(page, b, x, y, w))
+        return
+    end
     local UI, theme = page.UI, page.theme
     page.view, page.period = page.view or "board", page.period or "season"
     page.ptab = page.ptab or "season"

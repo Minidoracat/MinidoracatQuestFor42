@@ -33,9 +33,15 @@ X.REASON = "mq_exchange"
 local function code(name) return MQ.Contract.CODE[name] end
 
 function X.init()
-    X.src = nil
+    X.src, X.outdated = nil, nil
     local E = MinidoracatEconomy and MinidoracatEconomy.v1
     if not isServer() or not (E and E.API_MAJOR == 1 and type(E.registerSource) == "function") then return end
+    -- An older Economy can permanently refuse a held payment on account of its Steam binding.
+    if not E.CAPABILITIES or E.CAPABILITIES.loginNameOnly ~= true then
+        X.outdated = true
+        MQ.Util.log("Economy update required for login-name exchange; pending exchanges remain queued")
+        return
+    end
     local ok, src = pcall(E.registerSource, { modId = MQ.Contract.MOD_ID, nameKey = "IGUI_MQ_Name",
         displayName = { EN = "Quests & Achievements" }, currencies = { "survivor" }, reasonCodes = { X.REASON } })
     if ok and type(src) == "table" and type(src.credit) == "function" then
@@ -214,7 +220,8 @@ function X.status(now)
     end
     estimate = math.floor(estimate * mult + 0.5)
     -- Economy's view of this source (EC.v1.sourceStatus, read-only; nil when absent or not registered)
-    local E = MinidoracatEconomy and MinidoracatEconomy.v1
+    local available = X.available()
+    local E = available and MinidoracatEconomy and MinidoracatEconomy.v1
     local s = nil
     if type(E) == "table" and type(E.sourceStatus) == "function" then
         local ok, res = pcall(E.sourceStatus, MQ.Contract.MOD_ID)
@@ -228,7 +235,7 @@ function X.status(now)
     elseif ecCap == 0 then warn = "cap_zero"
     elseif ecCap and estimate > ecCap then warn = "over_cap" end
     return { enabled = cfg.enabled, rate = cfg.rate, perDay = cfg.perDay, min = cfg.min, todayCoins = todayCoins,
-        estimate = estimate, ecAvailable = X.available(), ecCap = ecCap, ecUsed = s and s.mintToday or nil,
+        estimate = estimate, ecAvailable = available, ecOutdated = X.outdated, ecCap = ecCap, ecUsed = s and s.mintToday or nil,
         ecEnabled = ecEnabled, warn = warn, events = events }
 end
 

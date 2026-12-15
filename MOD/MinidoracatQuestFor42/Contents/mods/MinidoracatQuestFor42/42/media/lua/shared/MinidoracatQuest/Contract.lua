@@ -84,11 +84,9 @@ function C.validRequestId(s)
         and string.find(s, "^[%w_%-]+$") ~= nil
 end
 
--- Player name: the engine's isValidUserName exists only on the server.
+-- Registration filters can change after this login was created. Never normalize a stored account key.
 function C.validUsername(s)
-    if type(s) ~= "string" or #s < 1 or #s > C.LIMIT.USERNAME or string.find(s, "%c") then return false end
-    if isValidUserName ~= nil then return isValidUserName(s) == true end
-    return true
+    return type(s) == "string" and #s <= C.LIMIT.USERNAME and not string.find(s, "%c") and string.find(s, "%S") ~= nil
 end
 
 function C.isTheme(id)

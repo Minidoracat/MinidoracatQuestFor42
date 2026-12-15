@@ -1,27 +1,22 @@
-[h1]Minidoracat Quests & Achievements for B42 42.23.0-0.10.1[/h1]
-[i]2026-12-14[/i]
-
+[h1]Minidoracat Quests & Achievements for B42 42.23.0-0.11.0[/h1]
+[i]2026-12-16[/i]
 [b]English summary[/b]
 [list]
-[*] Update the game and server to Project Zomboid 42.23.0 or later before installing this version.
-[*] The upgrade preserves Steam account bindings, today's event log and admin settings; server owners with data in both folders should check the migration instructions first.
-[*] The admin panel shows the new folder and no longer marks incomplete reports as exported.
-[*] Vehicle armor that tops itself up no longer counts as a repair when the repair was refused or failed.
-[*] Long quest names and horde details now wrap in the tracker, and larger fonts have more room for balances and exchange results.
-[*] Key binding labels in English, Turkish and Russian are no longer cut off or hidden by nearby buttons.
+[*] Sign in with the same server username, including capitalization, to keep your quests, achievements and points after switching Steam accounts.
+[*] Update Economy alongside Quests to resume pending exchanges without spending points twice.
+[*] Back up your server before updating and do not reassign old usernames, as they retain access to existing progress.
+[*] If the server cannot identify your login, the quest window now asks you to reconnect instead of showing a zero balance and a loading message.
 [/list]
 
-[h3]• 相容性[/h3]
+
+[h3]🔄 變更[/h3]
 [list]
-[*] 支援 Project Zomboid 42.23.0。本版最低需要 42.23.0，還在 42.22.2 的伺服器或單人遊戲請先更新遊戲。
+[*] [b]換 Steam 帳號也能接續任務[/b]：用原本的伺服器帳號登入，任務、成就、積分和通知都會保留，不用申請換帳。登入名區分大小寫，不同登入名的進度不會合併。
+[*] [b]積分兌換[/b]：請一起更新經濟中心。只更新任務與成就時，兌換會暫停。已扣積分的交易會在兩套都更新後繼續，不必重新兌換。
+[*] [b]服主請保留原登入名[/b]：升級前請備份存檔和帳號資料。若刪除帳號後把原名分給別人，新玩家也能接手舊進度。
 [/list]
 
 [h3]🔧 修正[/h3]
 [list]
-[*] 升級到 42.23 時，保留原有的 Steam 帳號綁定、當天的事件記錄和管理設定。管理面板會顯示新位置，報表沒寫完整時不再顯示匯出成功。
-[*] 車輛的防護套件補回耐久，但修理被拒絕或失敗時，不再算進修理任務。
-[*] 放大字體後，左側的積分餘額、兌換金額與結果有更多顯示空間。贊助屍潮時，專屬成就標記和補足金額按鈕在空間不足時會換行。
-[*] 追蹤面板會換行顯示較長的任務名稱、屍潮資訊與提示。欄位太窄時，屍潮結果與合約詳情改排到下一行，留出空間顯示名稱。
-[*] 修正大字下隱藏成就的問號超出邊框，以及管理頁的任務欄名和兌換比率擠在一起的問題。
-[*] 修正俄文大字下「捐獻到下一輪」按鈕顯示不全，以及英文、土耳其文、俄文按鍵設定的文字被裁掉或蓋住相鄰按鍵的問題。
+[*] [b]無法確認登入名時[/b]：任務視窗只提示重新連線，不會再卡在「讀取中」或把尚未取得的積分餘額顯示為 0。
 [/list]

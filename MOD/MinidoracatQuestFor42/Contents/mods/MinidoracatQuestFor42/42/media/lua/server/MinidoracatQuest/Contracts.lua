@@ -361,17 +361,11 @@ local function who(u, viewer, admin)
     return { n = u }
 end
 
-local function isAdmin(user)
-    local p = MQ.Net.playerOf(user)
-    return p ~= nil and MQ.Server.isAdmin(p)
-end
-
 -- Sync provider "contracts": { on, perDay, today, returnPct, bonusPct, sharePct, joinMin, minSize, maxSize,
 -- tpls = { { id, stake, perMember, limitMin, sig } } (the enabled ones, Catalog order), open = { gathering ones the
 -- player is not in }, mine = the player's own with every member's kills }. on is false in single player.
-function Ct.state(acc, user, now)
+function Ct.state(acc, user, now, admin)
     local cfg, d = settings(), data()
-    local admin = isAdmin(user)
     local out = { on = Ct.on(cfg), perDay = cfg.perDay, today = Ct.today(acc, now), returnPct = cfg.returnPct,
         bonusPct = cfg.bonusPct, sharePct = cfg.sharePct, joinMin = cfg.joinMin, minSize = cfg.minSize,
         maxSize = cfg.maxSize, tpls = {}, open = {} }

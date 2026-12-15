@@ -1653,7 +1653,7 @@
   "IGUI_MQ_UI_ToastHordeTitle": "获得称号「%1」",
   "IGUI_MQ_UI_TitleCondRank": "第 %1 季积分%2",
   "IGUI_MQ_UI_TitleCondFirst": "第 %1 季「%2」榜第一",
-  "IGUI_MQ_WhatsNew": "换了 Steam 账号？用原来的服务器账号继续玩。清除尸潮还能挑战两个新称号。",
+  "IGUI_MQ_WhatsNew": "沿用原服务器用户名即可保留任务。打退尸潮可得两个新名号。",
   "IGUI_MQ_Code_PRICE_CHANGED": "服主调整了价格，界面已更新为新的价格。请确认后再试一次。",
   "IGUI_MQ_Code_SHOP_OFF": "服主已关闭这个积分用途，积分没有扣。",
   "IGUI_MQ_Code_SHIELD_HELD": "你手上已经有 1 天保护，用掉之后才能再换。",

@@ -145,8 +145,8 @@ local function newAccount(t, sno, bare)
 end
 
 -- Every title grant goes through here: titleAt keeps the first grant time, titleSrc what granted it ("a:<achId>:<tier>",
--- "streak:<days>", "newbie", "season:<no>:<rank>", "first:<boardId>", "shop:<id>"); revoke goes by titleSrc (owner 2026-10-27).
--- Titles granted before titleAt / titleSrc existed have neither and stay without them.
+-- "streak:<days>", "newbie", "season:<no>:<rank>", "first:<boardId>", "shop:<id>", "horde:<top|hold>:<id>"); revoke goes by titleSrc.
+-- Returns true only for a new grant. Older titles without a recorded time or source stay that way.
 function St.grantTitle(acc, id, src)
     acc.titles = acc.titles or {}
     if acc.titles[id] then return end
@@ -155,6 +155,7 @@ function St.grantTitle(acc, id, src)
     acc.titleAt[id] = now()
     acc.titleSrc = acc.titleSrc or {}
     acc.titleSrc[id] = src
+    return true
 end
 
 -- C30: season fields reset lazily when the account belongs to an older season

@@ -408,7 +408,7 @@ function H.plan(cfg, startMs, actor, win)
         waves = U.copy(p.waves), wave = 1, weights = U.copy(p.kinds), points = U.copy(p.points), hp = U.copy(p.hp or {}),
         cap = p.cap, limitMin = p.limitMin, waitMin = win.waitMin, restSec = p.restSec, maxAlive = p.maxAlive,
         size = 0, queued = 0, spawned = 0, left = 0, killed = 0, mix = {}, queue = {}, angle = 0, tries = 0,
-        totalSpawned = 0, totalKilled = 0, cleared = 0, kills = {}, waveGot = {}, got = {}, waveKills = {}, gotKills = {},
+        totalSpawned = 0, totalKilled = 0, cleared = 0, kills = {}, waveGot = {}, got = {}, waveKills = {}, gotKills = {}, held = {},
         deaths = {} }
     dirty()
     return h.cur
@@ -724,7 +724,11 @@ end
 -- next, or success
 local function cleared(cur, now)
     for user, pts in pairs(cur.waveGot) do cur.got[user] = (cur.got[user] or 0) + pts end
-    for user, n in pairs(cur.waveKills) do cur.gotKills[user] = (cur.gotKills[user] or 0) + n end
+    for user, n in pairs(cur.waveKills) do
+        cur.gotKills[user] = (cur.gotKills[user] or 0) + n
+        -- Hordes planned before this field existed lack the per-wave history.
+        if cur.held then cur.held[user] = (cur.held[user] or 0) + 1 end
+    end
     cur.waveGot, cur.waveKills, cur.cleared = {}, {}, cur.cleared + 1
     if cur.wave >= #cur.waves then return H.finish("success", nil, now) end
     cur.state, cur.nextAt = "rest", now + cur.restSec * 1000
@@ -826,6 +830,31 @@ local function mvp(cur, users)
         end
     end
     return tops, top
+end
+
+local function grantHordeTitle(user, kind, id)
+    local acc = MQ.Store.account(user, false, nil)
+    local title = MQ.Catalog.HORDE_TITLES[kind]
+    if acc and MQ.Store.grantTitle(acc, title, "horde:" .. kind .. ":" .. id) then
+        acc.unseen = (acc.unseen or 0) + 1
+        MQ.Sync.dirty(user, "all")
+        MQ.Sync.toast(user, { kind = "hordeTitle", id = id, title = title })
+    end
+end
+
+-- The cap can break a tie by account name. Rank the original values, not paid points or the MVP kill count.
+local function awardHordeTitles(cur, users)
+    local count, best = 0, 0
+    for _, user in ipairs(users) do
+        local value = cur.got[user] or 0
+        if value > 0 then count, best = count + 1, math.max(best, value) end
+    end
+    for _, user in ipairs(users) do
+        if count >= 2 and cur.got[user] == best then grantHordeTitle(user, "top", cur.id) end
+        if cur.held and cur.held[user] == #cur.waves and (cur.gotKills[user] or 0) >= MQ.Catalog.HORDE_HOLD_KILLS then
+            grantHordeTitle(user, "hold", cur.id)
+        end
+    end
 end
 
 -- result "success" | "failed" | "cancelled"; why for failed: time | nobody | admin | spawn (restart: older log
@@ -939,6 +968,7 @@ function H.finish(result, why, now)
             end
         end)
     end
+    if result == "success" then awardHordeTitles(cur, users) end
 end
 
 -- planned -> announced (or waiting) -> waiting -> active -> rest -> waiting ... -> finish

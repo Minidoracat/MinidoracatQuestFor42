@@ -377,6 +377,10 @@ function P.layout(page)
     y = now(page, b, x, y, w, s)
     y = spend(b, page, x, y, w, s)
     y = tiles(b, page, x, y, w)
+    for _, id in ipairs(D.hordeTitles) do
+        local rule = getText("IGUI_MQ_UI_TitleCondOne", D.titleText(id), D.hordeTitleCond(id))
+        y = b:para(x, y, rule, w, "textMuted", nil) + 4
+    end
     y = recent(page, b, x, y, w)
     D.finish(page, y)
 end

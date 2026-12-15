@@ -182,6 +182,8 @@ function E.toastText(t)
         return title, body, D.EXTRA.info
     elseif k == "horde" then
         return E.hordeToast(t)
+    elseif k == "hordeTitle" then
+        return getText("IGUI_MQ_UI_ToastHordeTitle", D.titleText(t.title)), D.hordeTitleCond(t.title), D.EXTRA.gold
     elseif k == "hordePaid" then
         return getText("IGUI_MQ_Horde_Paid", D.num(t.pts or 0)),
             D.hordeCapped(getText("IGUI_MQ_Horde_PaidBody", D.num(t.kills or 0)), t.capped), D.EXTRA.success

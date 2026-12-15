@@ -652,6 +652,15 @@ return function(T)
     MQ.PageRecords.layout(rp)
     check(drew(rp, "IGUI_MQ_UI_TitleCondNewbie") and not drew(rp, "IGUI_MQ_UI_TitleNoSource"),
         "a renamed newbie title: the recorded source gives its condition")
+    st.titles = { "Old lead", "Old hold" }
+    st.titleSrc = { ["Old lead"] = "horde:top:5", ["Old hold"] = "horde:hold:5" }
+    MQ.PageRecords.layout(rp)
+    check(rowOf(rows, "horde_top").group == "horde" and rowOf(rows, "horde_hold").group == "horde"
+        and drew(rp, "IGUI_MQ_UI_TitleCondHordeTop") and drew(rp, "IGUI_MQ_UI_TitleCondHordeHold")
+        and not drew(rp, "IGUI_MQ_UI_TitleNoSource"), "both single-horde title conditions in the catalog and on Records")
+    st.titles, st.titleSrc = { "Unknown" }, { Unknown = "horde:other:5" }
+    MQ.PageRecords.layout(rp)
+    check(drew(rp, "IGUI_MQ_UI_TitleNoSource"), "an unknown horde source is not a challenge title")
     st.titleSrc = nil
     -- owner 2026-10-27: an override replaces the whole titles map, so a cleared tier grants (and lists) no title
     push("catalog", { rev = 7, overrides = { achievements = { skill_axe = { titles = {} } } }, packs = {} })

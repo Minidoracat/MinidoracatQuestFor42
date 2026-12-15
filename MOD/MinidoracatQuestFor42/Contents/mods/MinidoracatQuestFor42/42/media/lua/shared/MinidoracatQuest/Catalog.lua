@@ -14,6 +14,8 @@ Cat.themes = C.THEMES
 Cat.achCats = C.ACH_CATS
 Cat.boardCats = C.BOARD_CATS
 Cat.DIFFICULTY = { easy = 0.6, normal = 1, hard = 1.6 }
+Cat.HORDE_TITLES = { top = "horde_top", hold = "horde_hold" }
+Cat.HORDE_HOLD_KILLS = 10
 
 -- 42.21.0 PerkFactory.init() leaf perks (PerkFactory.java:98-141); ids are perk:getId().
 Cat.perks = {

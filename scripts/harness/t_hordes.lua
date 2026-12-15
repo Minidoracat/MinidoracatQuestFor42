@@ -743,6 +743,121 @@ return function(T)
             and Q.Store.account("alice", true).total["horde.wins"] == w0 + 1, "no kill value (0-point kinds): a win, nobody paid")
     end)
 
+    section("single-horde titles: contribution before the cap, not MVP or the payout remainder", function()
+        local Q = boot()
+        local admin = T.player{ name = "admin", admin = true }
+        local h = Q.Store.root().hordes
+        local a = T.player{ name = "a" }
+        cmd(a, "hello")
+        apply(Q, { spots = { SPOT } })
+        local function finish(result, got, kills)
+            adm(admin, "horde.now")
+            local cur = h.cur
+            cur.got, cur.kills, cur.cap = got, kills, 1
+            cur.held = nil   -- old saves still rank contributions without per-wave records
+            Q.Hordes.finish(result, nil, T.now)
+            return lastLog(Q)
+        end
+        local function acc(u) return Q.Store.account(u, false) end
+        local awards = spyAwards(Q)
+        local function notifications()
+            local n = 0
+            for _, t in ipairs(T.sentTo(a, "toast")) do if t.kind == "hordeTitle" then n = n + 1 end end
+            return n
+        end
+        local e = finish("success", { a = 9, b = 9, c = 8 }, { a = 3, b = 3, c = 8 })
+        T.check(acc("a").titles.horde_top and acc("b").titles.horde_top and not acc("c").titles.horde_top
+            and #e.mvp == 1 and e.mvp[1] == "c", "two equal top contributions win; the killer MVP is unchanged")
+        local at = acc("a").titleAt.horde_top
+        Q.Hordes.finish("success", nil, T.now)
+        T.check(#h.log == 1 and e.paid.a == 1 and e.paid.b == 0 and sum(awards.horde) == 1
+            and acc("a").total["horde.wins"] == 1, "a repeated finish pays and records nothing twice")
+        Q.Hordes.result(e, "a", false)
+        Q.Hordes.result(e, "a", false)
+        T.check(notifications() == 1 and acc("a").titleSrc.horde_top == "horde:top:" .. e.id,
+            "only one private notification and the original source after two result views")
+        finish("success", { a = 9, c = 3 }, { a = 3, c = 3 })
+        T.check(notifications() == 1 and at ~= nil and acc("a").titleAt.horde_top == at and not acc("c").titles.horde_top,
+            "another win keeps the original grant; a kill tie is not a contribution tie")
+        finish("success", { c = 2, d = 0 }, { c = 2, d = 5 })
+        T.check(not acc("c").titles.horde_top and not acc("d").titles.horde_top, "one positive score is not a contest")
+        for _, result in ipairs({ "failed", "cancelled" }) do
+            finish(result, { c = 10, d = 3 }, { c = 10, d = 3 })
+            T.check(not acc("c").titles.horde_top and not acc("c").titles.horde_hold, result .. ": no titles")
+        end
+    end)
+
+    section("single-horde titles: every wave, reconnect, missing a wave and leaving before settlement", function()
+        local Q = boot()
+        local admin = T.player{ name = "admin", admin = true }
+        local a, b, c = T.player{ name = "a" }, T.player{ name = "b" }, T.player{ name = "c" }
+        cmd(a, "hello")
+        cmd(b, "hello")
+        cmd(c, "hello")
+        near(b)
+        apply(Q, { spots = { SPOT }, waves = { wave(13), wave(16) }, restSec = 0, kinds = { vanilla = 100, runner = 0 },
+            points = { vanilla = 1 }, maxAlive = 30 })
+        adm(admin, "horde.now")
+        local h = Q.Store.root().hordes
+        local id = h.cur.id
+        killAlive(Q, id, a, 2)
+        killAlive(Q, id, b, 1)
+        killAlive(Q, id, c)
+        step(Q)
+        T.disconnect(a)
+        T.disconnect(c)
+        a = T.player{ name = "a" }
+        cmd(a, "hello")
+        step(Q)
+        killAlive(Q, id, a, 8)
+        T.disconnect(a)
+        killAlive(Q, id, b)
+        step(Q)
+        local aa, bb, cc = Q.Store.account("a", false), Q.Store.account("b", false), Q.Store.account("c", false)
+        T.check(aa.titles.horde_hold and aa.titles.horde_top and cc.titles.horde_top
+            and not bb.titles.horde_hold and not cc.titles.horde_hold,
+            "2+8 across reconnect then offline qualifies; 1+8 and 10+0 do not; both offline leaders win")
+        T.check(aa.titleSrc.horde_hold == "horde:hold:" .. id and aa.unseen >= 2,
+            "the extra title is recorded and counted even offline")
+        local e = lastLog(Q)
+        T.check(e.paid.a == 10 and e.paid.b == 9 and e.paid.c == 10, "the challenge doesn't redistribute points")
+    end)
+
+    section("single-horde challenge: solo, missing history, unattributed kill and restart", function()
+        for _, mode in ipairs({ "solo", "old", "uncredited", "restart", "failed" }) do
+            local Q = boot()
+            local admin = T.player{ name = "admin", admin = true }
+            local a = T.player{ name = "alice" }
+            cmd(a, "hello")
+            near(a)
+            local waves = mode == "restart" and { wave(5), wave(5) } or { wave(10) }
+            apply(Q, { spots = { SPOT }, waves = waves, restSec = 0, kinds = { vanilla = 100, runner = 0 },
+                points = { vanilla = 0 } })
+            adm(admin, "horde.now")
+            local cur = Q.Store.root().hordes.cur
+            if mode == "old" then cur.held = nil end
+            if mode == "restart" then
+                killAlive(Q, cur.id, a)
+                step(Q)
+                step(Q)
+                killAlive(Q, cur.id, a, 4)
+                Q = boot({ keepGmd = true, keepFiles = true })
+                a = T.player{ name = "alice" }
+                cmd(a, "hello")
+                near(a)
+                T.now = Q.Store.root().hordes.cur.holdUntil
+                step(Q)
+            else
+                killAlive(Q, cur.id, a, 9)
+            end
+            if mode == "uncredited" then killAlive(Q, cur.id, nil) else killAlive(Q, cur.id, a) end
+            if mode == "failed" then Q.Hordes.finish("failed", "admin", T.now) else step(Q) end
+            local acc = Q.Store.account("alice", false)
+            T.check((acc.titles.horde_hold == true) == (mode == "solo" or mode == "restart") and not acc.titles.horde_top
+                and lastLog(Q).pool == 0, mode .. ": ten credited kills in a cleared wave, independent of points")
+        end
+    end)
+
     -- ===================== multi-wave =====================
     section("waves: rest, the next wave, per-wave waiting, failure pays the cleared waves", function()
         local Q = boot()

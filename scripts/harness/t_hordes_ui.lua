@@ -1439,6 +1439,11 @@ return function(T)
     title, body = toast({ ev = "cancel" })
     T.check(title == "IGUI_MQ_Horde_Title_cancel|" .. place and body == "IGUI_MQ_Horde_CancelBody", "cancel")
     T.check(toast({ ev = "bogus" }) == nil, "an unknown ev shows nothing")
+    do
+        local head, rule, color = toast({ kind = "hordeTitle", id = 3, title = "horde_hold" })
+        T.check(head == "IGUI_MQ_UI_ToastHordeTitle|IGUI_MQ_Title_horde_hold" and rule == "IGUI_MQ_UI_TitleCondHordeHold|10"
+            and color == D.EXTRA.gold, "new horde title: personal gold toast with the condition")
+    end
     title, body = toast({ kind = "hordePaid", id = 3, pts = 45, kills = 9, capped = false })
     T.check(title == "IGUI_MQ_Horde_Paid|45" and body == "IGUI_MQ_Horde_PaidBody|9", "paid: points and my kills")
     title, body = toast({ kind = "hordePaid", id = 3, pts = 63, kills = 92, capped = true })
@@ -1903,6 +1908,13 @@ return function(T)
     Cl.records, Cl.recordsError = { rows = {}, hordes = {} }, nil
     PH.layout(hpg)
     T.check(pageText("IGUI_MQ_UI_HordesEmpty") ~= nil, "loaded and empty: 'no horde has ended yet'")
+    do
+        local rules = ""
+        for i = 1, hpg.canvas.n do rules = rules .. (hpg.canvas.ops[i].s or "") end
+        T.check(has(rules, "IGUI_MQ_Title_horde_top|IGUI_MQ_UI_TitleCondHordeTop")
+            and has(rules, "IGUI_MQ_Title_horde_hold|IGUI_MQ_UI_TitleCondHordeHold|10"),
+            "both rules are visible even before the first horde")
+    end
     Cl.records = { rows = {}, hordes = {
         { id = 8, name = "Gas", town = "muldraugh", state = "success", endedAt = now, waves = 3, cleared = 3, mine = 0, got = 0, joined = 3 },
         { id = 6, name = "Gas", town = "muldraugh", state = "cancelled", endedAt = now - 1, waves = 1, cleared = 0, joined = 0 },

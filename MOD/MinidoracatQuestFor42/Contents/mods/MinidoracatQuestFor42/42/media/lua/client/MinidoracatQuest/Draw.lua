@@ -257,6 +257,15 @@ function D.newbieTitleCond(cfg)
     return getText("IGUI_MQ_UI_TitleCondNewbie", tostring(nb.days or 7))
 end
 
+D.hordeTitles = { Q.Catalog.HORDE_TITLES.top, Q.Catalog.HORDE_TITLES.hold }
+
+function D.hordeTitleCond(id)
+    if id == Q.Catalog.HORDE_TITLES.top then return getText("IGUI_MQ_UI_TitleCondHordeTop") end
+    if id == Q.Catalog.HORDE_TITLES.hold then
+        return getText("IGUI_MQ_UI_TitleCondHordeHold", tostring(Q.Catalog.HORDE_HOLD_KILLS))
+    end
+end
+
 -- achs: achievement entries as C.defs builds them (the admin passes its draft view): id, kind, cat, hidden, tiers,
 -- titles, defTitles (the titles before admin edits), off; cfg: streak, newbie, rewards, shop.titles; no: the season number.
 -- Rows in catalog order: { id, name, group, cond, ach?, tier?, hidden?, hint?, off?, custom?, alt? }. ach / tier:
@@ -275,6 +284,9 @@ function D.titleSources(achs, cfg, no)
                     custom = a.defTitles ~= nil and def ~= id or nil, alt = def ~= id and def or nil }
             end
         end
+    end
+    for _, id in ipairs(D.hordeTitles) do
+        out[#out + 1] = { id = id, name = D.titleText(id), group = "horde", cond = D.hordeTitleCond(id) }
     end
     local sk = type(cfg.streak) == "table" and cfg.streak or {}
     for _, m in ipairs(type(sk.milestones) == "table" and sk.milestones or {}) do

@@ -175,6 +175,7 @@ When a horde ends, the players at the spot get its results; deaths during a hord
 [*] [b]Playing with a controller[/b]: no window opens on its own; a "Horde results" notice shows the result and place instead. For the details, press "View results" on the Hordes page.
 [*] [b]What they show[/b]: the result and place, when it ended, the waves cleared and the minutes it took; three numbers, Joined, Kills and Points paid (with a note when the points cap was reached and the points were shared by kills); the MVP; who died and in which wave (up to 10 names, then "+N").
 [*] [b]Ranking[/b]: rank, player, kills and points; your row is framed and marked "(you)", players who died are marked "Died", and with no kills you see "You had no kills in this horde." Up to 100 rows; if you rank lower, your row is added at the end. Scroll down for the rest of a long list; on a short screen fewer rows show, so the window stays on screen. Anonymous players show as "Anonymous survivor"; admins see "name (anonymous)".
+[*] [b]Single-horde titles[/b]: clear a horde to earn either or both. For "Horde Vanguard", at least two players must score above zero. Each zombie type is worth a set number of points. Everyone tied for the highest score before the cap earns the title. For "Stalwart", kill at least 10 horde zombies in that run, including at least one in every wave. Leaving does not erase your kills. Rejoin on the same account to continue, or earn the title offline when the horde clears. See the conditions on the Hordes page and wear your title in My records.
 [*] [b]Close[/b]: Esc or "Close"; if you opened it with a controller ("View results"), press B. Only one is open at a time.
 [/list]
 [h3]Death and MVP notices[/h3]
@@ -331,7 +332,7 @@ A few players each stake points as a squad and meet a kill target together withi
 [/list]
 [h3]Titles[/h3]
 [list]
-[*] [b]Earned from[/b]: top achievement tiers, hidden achievements, a 30-day streak, newcomer quests and season rewards, or bought with points (see "Points").
+[*] [b]Earned from[/b]: top achievement tiers, hidden achievements, a 30-day streak, newcomer quests, clearing hordes and season rewards, or bought with points (see "Points").
 [*] [b]Use one[/b]: pick one on the My records page (titles bought with points can also be worn with "Wear" under "Titles & colours" on the Points page); one at a time, or none. A server-wide notice names the title that unlock earned.
 [*] [b]My titles[/b]: My records lists every title you have, how you got it and when, newest first; the one you use says "In use". Times are recorded from the version that added this list; titles you got before show "Early".
 [*] [b]All titles for admins[/b]: the admin panel's read-only Titles tab lists every title and what earns it; titles of switched-off achievements show "(off)", changed text "(custom)", and hidden achievements add the hint players see. To change a title's text, press Edit on the Achievements tab.

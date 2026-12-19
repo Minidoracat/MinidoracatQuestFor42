@@ -28,7 +28,7 @@
   "IGUI_MQ_Admin_Applied": "適用しました（変更 #%1）。「変更履歴」タブで元に戻せます。",
   "IGUI_MQ_Admin_ConfirmHead": "変更を適用しますか？",
   "IGUI_MQ_Admin_NoDiff": "変更される値はありません。",
-  "IGUI_MQ_Admin_KeepUnlocked": "解除済みの実績は取り消されません。",
+  "IGUI_MQ_Admin_KeepUnlocked": "解除済みの実績は取り消されません。段階に新しく設定した称号は、その段階に到達済みのプレイヤーに次回ログイン時に付与されます（ポイントなし）。",
   "IGUI_MQ_Admin_ApplyChanges": "変更を適用",
   "IGUI_MQ_Admin_EstHead": "見積もり",
   "IGUI_MQ_Admin_Diff_easy": "イージー ×0.6",

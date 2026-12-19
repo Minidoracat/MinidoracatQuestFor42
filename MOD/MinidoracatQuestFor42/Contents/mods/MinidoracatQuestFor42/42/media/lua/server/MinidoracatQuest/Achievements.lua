@@ -192,6 +192,33 @@ function A.onStat(acc, user, stat, delta, opts)
     A.evaluate(acc, user, { stat = stat, quiet = opts and opts.quiet })
 end
 
+-- A title set on a tier after the player reached it (admin panel; issue #4, owner 2026-12-19): hello grants it quietly,
+-- no points, toast or notice. One title per tier: a tier whose grant is on record (titleSrc, renamed since) or whose
+-- default is owned without a record (granted before titleSrc) is done. Revoked tiers sit above acc.achv; tiers the
+-- config no longer has are skipped. A read-only store (newer schema) is not rewritten.
+function A.backfillTitles(acc)
+    if MQ.Store.readOnly then return 0 end
+    local done = {}
+    for _, s in pairs(acc.titleSrc or {}) do done[s] = true end
+    local n, seen = 0, {}
+    for _, d in ipairs((A.list())) do
+        -- a pack may list an id twice: the first one counts, as in A.get
+        if not seen[d.id] then
+            seen[d.id] = true
+            for t = 1, math.min(acc.achv[d.id] or 0, #d.tiers) do
+                local title, def, key = d.titles[t], d.defTitles[t], "a:" .. d.id .. ":" .. t
+                -- read live: the first grant creates acc.titles / acc.titleSrc
+                local owned, src = acc.titles or {}, acc.titleSrc or {}
+                if title and not done[key] and not owned[title] and not (def and owned[def] and src[def] == nil)
+                    and MQ.Store.grantTitle(acc, title, key) then
+                    n = n + 1
+                end
+            end
+        end
+    end
+    return n
+end
+
 -- Revoke down to toTier (0 = all); a switched-off achievement too (owner 2026-10-27). Titles of the removed tiers and
 -- their points (season and lifetime; the balance may be spent already) go away; progress restarts from the toTier
 -- threshold so the same stat value does not unlock it again. Titles go by titleSrc, so a title the admin renamed

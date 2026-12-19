@@ -28,7 +28,7 @@
   "IGUI_MQ_Admin_Applied": "已套用（第 %1 筆變更），可以在「變更紀錄」復原。",
   "IGUI_MQ_Admin_ConfirmHead": "套用變更？",
   "IGUI_MQ_Admin_NoDiff": "沒有數值改變。",
-  "IGUI_MQ_Admin_KeepUnlocked": "已解鎖的成就不會被收回。",
+  "IGUI_MQ_Admin_KeepUnlocked": "已解鎖的成就不會被收回。替某一等級新設稱號時，已達該等級的玩家下次登入會補發，不另給積分。",
   "IGUI_MQ_Admin_ApplyChanges": "套用變更",
   "IGUI_MQ_Admin_EstHead": "預估",
   "IGUI_MQ_Admin_Diff_easy": "輕鬆 ×0.6",

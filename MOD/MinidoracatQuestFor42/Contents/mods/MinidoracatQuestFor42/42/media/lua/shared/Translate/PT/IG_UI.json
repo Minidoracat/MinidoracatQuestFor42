@@ -28,7 +28,7 @@
   "IGUI_MQ_Admin_Applied": "Aplicado (alteração nº %1). Você pode desfazer na aba Histórico.",
   "IGUI_MQ_Admin_ConfirmHead": "Aplicar alterações?",
   "IGUI_MQ_Admin_NoDiff": "Nenhum valor muda.",
-  "IGUI_MQ_Admin_KeepUnlocked": "Conquistas já desbloqueadas não são retiradas.",
+  "IGUI_MQ_Admin_KeepUnlocked": "Conquistas já desbloqueadas não são retiradas. Um título novo num patamar é entregue sem pontos a quem já o alcançou, no próximo início de sessão.",
   "IGUI_MQ_Admin_ApplyChanges": "Aplicar alterações",
   "IGUI_MQ_Admin_EstHead": "Estimativa",
   "IGUI_MQ_Admin_Diff_easy": "Fácil ×0.6",

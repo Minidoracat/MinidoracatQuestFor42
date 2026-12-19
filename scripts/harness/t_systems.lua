@@ -602,6 +602,120 @@ return function(T)
             "a switched-off achievement can be revoked, with its title")
     end)
 
+    -- issue #4 (owner 2026-12-19, card #423): a title the admin sets on a tier later reaches the players already past
+    -- it at their next hello, quietly; one title per tier, revoked tiers get nothing
+    section("titles set after the tier: login backfill", function()
+        local Q = boot()
+        local casts = {}
+        local orig = Q.Sync.broadcastToast
+        Q.Sync.broadcastToast = function(t, who) casts[#casts + 1] = t return orig(t, who) end
+        local boss = T.player{ name = "boss", admin = true }
+        local a = T.player{ name = "alice" }
+        local b = T.player{ name = "bob" }
+        cmd(boss, "hello")
+        cmd(a, "hello")
+        cmd(b, "hello")
+        local accA, accB = Q.Store.account("alice"), Q.Store.account("bob")
+        local sb = Q.Achievements.get("kills_smallblade")
+        push(Q, "alice", "zombie.kills.smallblade", sb.tiers[5])
+        T.check(accA.achv.kills_smallblade == 5 and accA.titles.kills_smallblade_4 == true and not accA.titles.Dagger,
+            "alice reaches tier V with the tier IV title")
+        local function setTitles(json)
+            local r = admin(boss, "cfg.apply", { summary = "t",
+                changes = '[{"op":"set","path":"achievements.kills_smallblade.titles","value":' .. json .. '}]' })
+            return r and r.ok
+        end
+        T.check(setTitles('{"4":"kills_smallblade_4","5":"Dagger"}') and Q.Achievements.get("kills_smallblade").titles[5] == "Dagger",
+            "the admin sets a tier V title afterwards")
+        local pts, season, bal, unseen = accA.points.total, accA.points.season, accA.points.balance, accA.unseen
+        casts = {}
+        T.advance(3000)
+        T.tick(1)   -- the unlock toasts queued by the push go out first
+        T.clearOutbox(a)
+        cmd(a, "hello")
+        T.check(accA.titles.Dagger == true and accA.titleSrc.Dagger == "a:kills_smallblade:5" and accA.titleAt.Dagger == T.now,
+            "alice gets the tier V title at the next hello, sourced to the tier")
+        T.check(accA.points.total == pts and accA.points.season == season and accA.points.balance == bal and #casts == 0
+            and accA.unseen == unseen, "the backfill pays no points, is not announced and adds nothing unseen")
+        local st = T.lastOf(a, "state")
+        T.check(st and has(st.titles, "Dagger") and st.titleSrc.Dagger == "a:kills_smallblade:5",
+            "the hello state already carries it")
+        T.advance(3000)
+        T.tick(1)
+        T.check(T.lastOf(a, "toast") == nil, "no toast for the backfill")
+        local at = accA.titleAt.Dagger
+        cmd(a, "hello")
+        T.check(accA.titleAt.Dagger == at, "the next hello grants nothing again")
+
+        push(Q, "bob", "zombie.kills.smallblade", sb.tiers[5])
+        T.check(accB.titles.Dagger == true and accB.titleSrc.Dagger == "a:kills_smallblade:5",
+            "bob, reaching tier V after the change, gets it on unlock")
+
+        -- renamed: the tier already gave its title, so no second one
+        T.check(setTitles('{"4":"Blade","5":"Knife"}'), "both titles renamed")
+        cmd(a, "hello")
+        T.check(not accA.titles.Knife and not accA.titles.Blade and accA.titles.Dagger and accA.titles.kills_smallblade_4,
+            "a renamed title is not granted again for the same tier")
+        -- granted before titleSrc: the owned default id stands for the tier
+        local cr = T.player{ name = "carol" }
+        cmd(cr, "hello")
+        local accC = Q.Store.account("carol")
+        accC.achv.kills_smallblade, accC.titles = 4, { kills_smallblade_4 = true }
+        accC.titleSrc = nil
+        cmd(cr, "hello")
+        T.check(not accC.titles.Blade, "a legacy default title without a record counts for its tier")
+
+        -- revoked tiers: nothing comes back
+        local r = admin(boss, "achv.revoke", { user = "alice", achId = "kills_smallblade", tier = 3, reason = "x" })
+        T.check(r and r.ok and accA.achv.kills_smallblade == 3 and not accA.titles.Dagger and not accA.titles.kills_smallblade_4,
+            "revoked to tier III, the tier IV and V titles go")
+        cmd(a, "hello")
+        T.check(not accA.titles.Knife and not accA.titles.Blade and not accA.titles.Dagger, "revoked tiers get no backfill")
+        -- a tier below the reached one that gains a title: granted
+        T.check(setTitles('{"2":"Cutter","4":"Blade","5":"Knife"}'), "tier II gains a title")
+        cmd(a, "hello")
+        T.check(accA.titles.Cutter == true and accA.titleSrc.Cutter == "a:kills_smallblade:2" and not accA.titles.Blade,
+            "a tier still held gets its new title, the revoked ones do not")
+
+        -- no titleSrc yet: a default id granted to another tier in the same pass is not taken for a legacy grant
+        T.check(setTitles('{"2":"kills_smallblade_4","4":"Edge"}'), "tier II gets the default id, tier IV a new title")
+        local ac = Q.Store.account("erin", true)
+        ac.achv.kills_smallblade, ac.titles, ac.titleSrc = 4, nil, nil
+        T.check(Q.Achievements.backfillTitles(ac) == 2 and ac.titleSrc.kills_smallblade_4 == "a:kills_smallblade:2"
+            and ac.titleSrc.Edge == "a:kills_smallblade:4", "both tiers in one pass, from an account without titleSrc")
+        -- read-only store (newer schema): nothing written
+        local ro = Q.Store.account("fay", true)
+        ro.achv.kills_smallblade = 4
+        Q.Store.readOnly = true
+        local nRo = Q.Achievements.backfillTitles(ro)
+        Q.Store.readOnly = false
+        T.check(nRo == 0 and next(ro.titles) == nil and ro.titleSrc == nil, "a read-only store gets no backfill")
+        -- tiers cut to 3 with the tier IV title left in the map; then the achievement switched off
+        local gy = Q.Store.account("gus", true)
+        gy.achv.kills_smallblade = 4
+        T.check(Q.Config.apply({ { op = "set", path = "achievements.kills_smallblade.tiers", value = { 25, 250, 1000 } } }, "cut", "boss")
+            and #Q.Achievements.get("kills_smallblade").tiers == 3, "tiers cut to 3")
+        Q.Achievements.backfillTitles(gy)
+        T.check(gy.titles.kills_smallblade_4 and not gy.titles.Edge, "a tier the config no longer has gets no title")
+        T.check(Q.Config.apply({ { op = "set", path = "achievements.kills_smallblade.enabled", value = false } }, "off", "boss"),
+            "kills_smallblade switched off")
+        local hz = Q.Store.account("hal", true)
+        hz.achv.kills_smallblade = 3
+        T.check(Q.Achievements.backfillTitles(hz) == 0 and next(hz.titles) == nil, "a switched-off achievement gets no backfill")
+        -- a pack listing one id twice: only the first definition counts (legacy title or not)
+        T.check(Q.v1.registerPack({ modId = "DupPack", achievements = {
+            { id = "dup", stat = "zombie.kills", category = "combat", tiers = { 1 }, points = { 0 }, title = "OldDup", nameKey = "IGUI_X" },
+            { id = "dup", stat = "zombie.kills", category = "combat", tiers = { 1 }, points = { 0 }, title = "NewDup", nameKey = "IGUI_X" } } })
+            ~= nil, "a pack with the same achievement id twice")
+        local du = Q.Store.account("ida", true)
+        du.achv["DupPack:dup"], du.titles.OldDup = 1, true
+        local dv = Q.Store.account("jon", true)
+        dv.achv["DupPack:dup"] = 1
+        T.check(Q.Achievements.backfillTitles(du) == 0 and not du.titles.NewDup and Q.Achievements.backfillTitles(dv) == 1
+            and dv.titles.OldDup and not dv.titles.NewDup, "one title for the tier: the first definition's")
+        Q.Sync.broadcastToast = orig
+    end)
+
     -- ===================== Exchange =====================
     section("exchange", function()
         local credits, results = {}, {}

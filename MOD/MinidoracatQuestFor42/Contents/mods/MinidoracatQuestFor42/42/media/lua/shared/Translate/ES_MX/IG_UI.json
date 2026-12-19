@@ -28,7 +28,7 @@
   "IGUI_MQ_Admin_Applied": "Aplicado (cambio n.º %1). Puedes deshacerlo en la pestaña Historial.",
   "IGUI_MQ_Admin_ConfirmHead": "¿Aplicar cambios?",
   "IGUI_MQ_Admin_NoDiff": "Ningún valor cambia.",
-  "IGUI_MQ_Admin_KeepUnlocked": "Los logros ya desbloqueados no se retiran.",
+  "IGUI_MQ_Admin_KeepUnlocked": "Los logros ya desbloqueados no se retiran. Un título nuevo en un rango se entrega sin puntos a quienes ya lo alcanzaron, en su próximo inicio de sesión.",
   "IGUI_MQ_Admin_ApplyChanges": "Aplicar cambios",
   "IGUI_MQ_Admin_EstHead": "Estimación",
   "IGUI_MQ_Admin_Diff_easy": "Fácil ×0.6",

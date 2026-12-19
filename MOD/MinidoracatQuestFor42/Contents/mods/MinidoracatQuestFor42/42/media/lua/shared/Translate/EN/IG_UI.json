@@ -28,7 +28,7 @@
   "IGUI_MQ_Admin_Applied": "Applied (change #%1). You can undo it on the History tab.",
   "IGUI_MQ_Admin_ConfirmHead": "Apply changes?",
   "IGUI_MQ_Admin_NoDiff": "No values change.",
-  "IGUI_MQ_Admin_KeepUnlocked": "Achievements already unlocked are not taken back.",
+  "IGUI_MQ_Admin_KeepUnlocked": "Achievements already unlocked are not taken back. A title newly set on a tier goes to players who already reached it at their next login, with no points.",
   "IGUI_MQ_Admin_ApplyChanges": "Apply changes",
   "IGUI_MQ_Admin_EstHead": "Estimate",
   "IGUI_MQ_Admin_Diff_easy": "Easy ×0.6",

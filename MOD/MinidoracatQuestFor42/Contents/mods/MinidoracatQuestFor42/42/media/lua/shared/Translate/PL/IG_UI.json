@@ -28,7 +28,7 @@
   "IGUI_MQ_Admin_Applied": "Zastosowano (zmiana nr %1). Możesz ją cofnąć w karcie Historia.",
   "IGUI_MQ_Admin_ConfirmHead": "Zastosować zmiany?",
   "IGUI_MQ_Admin_NoDiff": "Żadna wartość się nie zmienia.",
-  "IGUI_MQ_Admin_KeepUnlocked": "Już odblokowane osiągnięcia nie zostaną odebrane.",
+  "IGUI_MQ_Admin_KeepUnlocked": "Już odblokowane osiągnięcia nie zostaną odebrane. Nowy tytuł poziomu dostaną bez punktów przy następnym logowaniu gracze, którzy już go osiągnęli.",
   "IGUI_MQ_Admin_ApplyChanges": "Zastosuj zmiany",
   "IGUI_MQ_Admin_EstHead": "Szacunek",
   "IGUI_MQ_Admin_Diff_easy": "Łatwy ×0.6",

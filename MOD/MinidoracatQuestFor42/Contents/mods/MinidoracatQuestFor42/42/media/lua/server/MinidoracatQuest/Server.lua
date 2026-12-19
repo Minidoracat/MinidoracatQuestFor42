@@ -389,6 +389,7 @@ S.define("hello", { kind = "query", run = function(ctx)
     if Q.Import then safeCall("Import.baseline", Q.Import.baseline, acc, ctx.user, ctx.player) end
     -- tiers a new default (5-tier update) or a lowered threshold already gives: toast, no server-wide notice
     if Q.Achievements then safeCall("Achievements.evaluate", Q.Achievements.evaluate, acc, ctx.user, { noBroadcast = true }) end
+    if Q.Achievements then safeCall("Achievements.backfillTitles", Q.Achievements.backfillTitles, acc) end
     Q.Net.send(ctx.player, "catalog", Q.Sync.catalog())
     Q.Net.send(ctx.player, "state", Q.Sync.state(ctx.user, acc, ctx.player))
     local titleMap, titleColors = Q.Sync.titles()

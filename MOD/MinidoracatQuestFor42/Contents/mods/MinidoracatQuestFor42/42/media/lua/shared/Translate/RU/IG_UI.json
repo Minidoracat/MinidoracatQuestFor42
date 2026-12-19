@@ -28,7 +28,7 @@
   "IGUI_MQ_Admin_Applied": "Применено (изменение #%1). Откатить его можно на вкладке «История».",
   "IGUI_MQ_Admin_ConfirmHead": "Применить изменения?",
   "IGUI_MQ_Admin_NoDiff": "Значения не меняются.",
-  "IGUI_MQ_Admin_KeepUnlocked": "Уже полученные достижения не будут отозваны.",
+  "IGUI_MQ_Admin_KeepUnlocked": "Уже полученные достижения не будут отозваны. Новый титул ступени получат без очков при следующем входе игроки, которые её уже достигли.",
   "IGUI_MQ_Admin_ApplyChanges": "Применить изменения",
   "IGUI_MQ_Admin_EstHead": "Прогноз",
   "IGUI_MQ_Admin_Diff_easy": "Низкая ×0.6",

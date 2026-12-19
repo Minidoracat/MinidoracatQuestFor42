@@ -28,7 +28,7 @@
   "IGUI_MQ_Admin_Applied": "Uygulandı (değişiklik #%1). Geçmiş sekmesinden geri alabilirsiniz.",
   "IGUI_MQ_Admin_ConfirmHead": "Uygulansın mı?",
   "IGUI_MQ_Admin_NoDiff": "Hiçbir değer değişmiyor.",
-  "IGUI_MQ_Admin_KeepUnlocked": "Zaten açılmış başarımlar geri alınmaz.",
+  "IGUI_MQ_Admin_KeepUnlocked": "Zaten açılmış başarımlar geri alınmaz. Bir kademeye yeni konan unvan, o kademeye ulaşmış oyunculara bir sonraki girişte puansız verilir.",
   "IGUI_MQ_Admin_ApplyChanges": "Değişiklikleri uygula",
   "IGUI_MQ_Admin_EstHead": "Tahmin",
   "IGUI_MQ_Admin_Diff_easy": "Kolay ×0,6",

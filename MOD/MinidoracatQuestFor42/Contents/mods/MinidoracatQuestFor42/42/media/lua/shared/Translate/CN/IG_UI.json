@@ -28,7 +28,7 @@
   "IGUI_MQ_Admin_Applied": "已应用（第 %1 笔变更），可以在「变更记录」还原。",
   "IGUI_MQ_Admin_ConfirmHead": "应用变更？",
   "IGUI_MQ_Admin_NoDiff": "没有数值改变。",
-  "IGUI_MQ_Admin_KeepUnlocked": "已解锁的成就不会被收回。",
+  "IGUI_MQ_Admin_KeepUnlocked": "已解锁的成就不会被收回。为某一等级新设称号时，已达该等级的玩家下次登录会补发，不另给积分。",
   "IGUI_MQ_Admin_ApplyChanges": "应用变更",
   "IGUI_MQ_Admin_EstHead": "预估",
   "IGUI_MQ_Admin_Diff_easy": "轻松 ×0.6",

@@ -28,7 +28,7 @@
   "IGUI_MQ_Admin_Applied": "Appliqué (modification n°%1). Vous pouvez l'annuler dans l'onglet Historique.",
   "IGUI_MQ_Admin_ConfirmHead": "Appliquer les modifications ?",
   "IGUI_MQ_Admin_NoDiff": "Aucune valeur ne change.",
-  "IGUI_MQ_Admin_KeepUnlocked": "Les succès déjà débloqués ne sont pas retirés.",
+  "IGUI_MQ_Admin_KeepUnlocked": "Les succès déjà débloqués ne sont pas retirés. Un titre ajouté à un palier est remis sans points aux joueurs qui l'ont déjà atteint, à leur prochaine connexion.",
   "IGUI_MQ_Admin_ApplyChanges": "Appliquer les modifs",
   "IGUI_MQ_Admin_EstHead": "Estimation",
   "IGUI_MQ_Admin_Diff_easy": "Facile ×0.6",

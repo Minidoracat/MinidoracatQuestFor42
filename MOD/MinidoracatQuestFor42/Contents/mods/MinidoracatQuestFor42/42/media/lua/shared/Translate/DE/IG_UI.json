@@ -28,7 +28,7 @@
   "IGUI_MQ_Admin_Applied": "Übernommen (Änderung #%1). Du kannst sie im Tab Verlauf rückgängig machen.",
   "IGUI_MQ_Admin_ConfirmHead": "Änderungen übernehmen?",
   "IGUI_MQ_Admin_NoDiff": "Keine Werte ändern sich.",
-  "IGUI_MQ_Admin_KeepUnlocked": "Bereits freigeschaltete Erfolge werden nicht entzogen.",
+  "IGUI_MQ_Admin_KeepUnlocked": "Bereits freigeschaltete Erfolge werden nicht entzogen. Ein neu gesetzter Titel einer Stufe geht beim nächsten Login ohne Punkte an Spieler, die sie schon erreicht haben.",
   "IGUI_MQ_Admin_ApplyChanges": "Übernehmen",
   "IGUI_MQ_Admin_EstHead": "Schätzung",
   "IGUI_MQ_Admin_Diff_easy": "Leicht ×0.6",

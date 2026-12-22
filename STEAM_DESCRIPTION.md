@@ -1,56 +1,49 @@
-[h1]🏆 Minidoracat Quests & Achievements[/h1]
-[h3]By Minidoracat[/h3]
+[b]照常打殭屍、蓋房子、釣魚，就能完成任務賺積分。[/b]
+每天有新任務，還有成就、稱號、賽季排行榜和全服一起打的屍潮。
 
-[hr][/hr]
+[img]https://images.steamusercontent.com/ugc/12697310247578647845/7F8AF908BD6A41D52D504CFA2F693A725157E570/[/img]
+[i]砍倒第五隻殭屍，任務當場完成，積分立刻入帳。[/i]
 
-每日與每週任務、成就、賽季排行榜與稱號；可搭配經濟系統把積分換成倖存幣。
+必裝：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library[/url]｜單人、多人都能用｜玩到一半也能加入或移除，進度留在存檔裡，裝回來就恢復
 
-[h2]📦 需要安裝[/h2]
-[list]
-[*] [b]必裝：[/b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library[/url]
-[*] [b]選用：[/b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3801482125]Minidoracat Economy[/url]（多人伺服器把積分換成倖存幣）
-[*] 單人與多人皆可用；多人遊戲需要伺服器啟用本 MOD
-[*] [b]中途加入／移除：[/b]都可以；中途加入會自動匯入目前角色的擊殺、單命存活天數與技能等級（匯入的成就不發倖存幣），其他統計從裝上那天開始算；移除後進度留在存檔，裝回即恢復
-[*] [b]介面語言：[/b]繁體中文、简体中文、English、日本語、한국어、Русский、Español、Português、Türkçe、Français、Polski、Deutsch（翻譯有問題請回報）
-[/list]
+[h2]✨ 三個重點[/h2]
+[h3]每天都有新任務[/h3]
+每天 3 個個人任務加 1 個全服任務，主題有戰鬥、建造、烹飪、釣魚等 11 種；還沒做完的個人任務，每天可以免費換掉 1 個。按「追蹤」，進度就顯示在畫面左上。
 
-[h2]🚀 快速上手[/h2]
+[h3]成就給稱號，朋友都看得到[/h3]
+[img]https://images.steamusercontent.com/ugc/16795132367277484712/7F6189B4C8B98FB7062DAA4B4B5DB5C30E8ACA8E/[/img]
+約 115 項成就，多數分五級，到白金級就給稱號。多人時，稱號顯示在頭上、聊天和排行榜。
+
+[h3]和朋友一起比、一起打[/h3]
+每季結束照排行榜名次發積分和稱號。也能組隊押積分限時殺敵，或合力清光一波波屍潮。
+
+[h2]🚀 怎麼開始[/h2]
 [olist]
-[*] 點家族工具列的獎盃圖示，打開「任務與成就」
-[*] 在「每日任務」按「追蹤」，就能在畫面左上看進度，任務名稱太長時會自動換行
-[*] 完成任務、解鎖成就賺積分，到「排行榜」看名次
-[*] 到「積分」頁花積分：多換任務、連續保護、積分稱號與稱號顏色；伺服器有經濟系統時還能換成倖存幣
+[*] [b]打開視窗：[/b]點 Minidoracat 工具列的獎盃圖示「任務與成就」
+[*] [b]盯住任務：[/b]在「每日任務」按「追蹤」，照常玩就會推進
+[*] [b]花積分：[/b]到「積分」頁多換任務、買連續保護、換積分稱號
+[*] [b]開屍潮（管理員）：[/b]站在要開的地點，到「管理 > 屍潮」填「地點名稱」，按「用我現在的位置新增」→ 打開「自動屍潮」→「套用」→「套用變更」
 [/olist]
 
-[h2]✨ 主要功能[/h2]
-[list]
-[*] [b]每日與每週任務[/b]：照你選的偏好主題抽任務，每天能換一個
-[*] [b]全服目標與連續天數[/b]：每週全服一起衝共同目標，天天完成領里程碑獎勵
-[*] [b]小隊合約[/b]：多人伺服器上幾個人各押積分組隊，限時一起完成擊殺目標
-[*] [b]屍潮[/b]：合力清光屍潮拿單場稱號，也能湊積分加開一場、自選難度
-[*] [b]成就與稱號[/b]：成就分五級，白金級給稱號，高等級解鎖時全服通知
-[*] [b]排行榜與賽季[/b]：8 類排行榜，賽季結束依名次發獎勵與稱號
-[*] [b]積分用途[/b]：多換任務、連續保護、積分稱號與稱號顏色，搭配經濟系統還能換成倖存幣
-[*] [b]管理面板[/b]：門檻、任務、賽季、積分都在遊戲內調整，改了可以復原
-[/list]
-📖 [b]玩法、管理面板、沙盒選項與常見問題：[/b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3827763929]Minidoracat Quests & Achievements MOD 完整說明：任務、成就、排行榜與管理面板[/url]
+[h2]❓ 常被問的[/h2]
+[b]單人也有排行榜嗎？[/b]有，不過榜上只有你自己；賽季照樣結算，發積分和稱號。
+[b]單人的積分能做什麼？[/b]多換任務、買連續保護、換積分稱號。稱號顏色和小隊合約要多人才有；換倖存幣只有裝了 Economy 的專用伺服器能用，自己開的 Host 不行。
+[b]舊存檔裝上，之前的進度算嗎？[/b]擊殺數、存活天數和技能等級會匯入，達標的成就直接解鎖；其他從裝上那天算起。
+[b]花積分會掉名次嗎？[/b]不會，名次看你賺到的積分。
+[b]為什麼一直沒有屍潮？[/b]屍潮預設關著，要管理員設好地點並打開；單人時你就是管理員。
+[b]換倖存幣一直「已排隊」？[/b]請服主到經濟管理台的「整合來源」，替「任務與成就」設「今日發放額度」（預設是 0）。
 
-[h2]🔗 Minidoracat 全系列[/h2]
-其他作品都在[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3809297109]Minidoracat 全系列收藏[/url]，依需求自選訂閱。
-作者的伺服器：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3855020552]Minidoracat B42 PVE 伺服器 MOD 合集[/url]（台灣主機、純 PVE）。
+[h2]➕ 還有這些[/h2]
+每週任務和全服共同目標；天天完成的連續獎勵；新手任務；雙倍積分之類的限時活動；玩家湊積分加開屍潮；管理面板能在遊戲內調任務、成就、賽季和積分。
+📖 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3827763929]完整說明：每種玩法的規則、積分用途、伺服器設定、管理面板[/url]
 
-[h2]💬 回報與交流[/h2]
-[list]
-[*] GitHub Issues：https://github.com/Minidoracat/MinidoracatQuestFor42/issues
-[*] Discord：https://discord.gg/Gur2V67
-[/list]
+[h2]📦 選裝與語言[/h2]
+選裝：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3801482125]Minidoracat Economy[/url]（把積分換成倖存幣，限多人專用伺服器）、[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3763913359]Minidoracat MiniMap[/url]（小地圖標出屍潮範圍）
+介面語言：繁體中文、简体中文、English、日本語、한국어、Русский、Español、Português、Türkçe、Français、Polski、Deutsch（翻譯有問題請回報）
 
-[h2]☕ 支持作者[/h2]
-覺得有幫助的話，請在這頁按個 👍 讚、到 GitHub 給個 ⭐ 星星，讓更多玩家找得到它。
-MOD 永遠免費。喜歡的話可以請我喝杯咖啡，贊助會用在伺服器與 MOD 開發上；原始碼公開在 GitHub。
-[url=https://ko-fi.com/minidoracat][img]https://raw.githubusercontent.com/Minidoracat/workshop-resources/refs/heads/main/badges/badge_kofi.png[/img][/url] [url=https://github.com/Minidoracat/MinidoracatQuestFor42][img]https://raw.githubusercontent.com/Minidoracat/workshop-resources/refs/heads/main/badges/badge_github.png[/img][/url]
-
-[b]#Minidoracat[/b]
+🔗 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3809297109]Minidoracat 全系列收藏[/url]｜[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3855020552]作者的伺服器 MOD 合集[/url]（台灣主機、純 PVE）
+💬 [url=https://github.com/Minidoracat/MinidoracatQuestFor42/issues]回報問題（GitHub）[/url]｜[url=https://discord.gg/Gur2V67]Discord[/url]
+☕ 覺得有幫助，請在這頁按個 👍 讚。MOD 永遠免費，也可以[url=https://ko-fi.com/minidoracat]請我喝杯咖啡[/url]。
 
 Workshop ID: 3827762894
 Mod ID: MinidoracatQuestFor42

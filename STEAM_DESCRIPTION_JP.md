@@ -1,56 +1,49 @@
-[h1]🏆 Minidoracat Quests & Achievements[/h1]
-[h3]By Minidoracat[/h3]
+[b]いつも通りゾンビを倒し、建てて、釣るだけ。クエストが進んでポイントがたまります。[/b]
+毎日の新しいクエストのほか、実績、称号、シーズンランキング、みんなで戦う大群もあります。
 
-[hr][/hr]
+[img]https://images.steamusercontent.com/ugc/12697310247578647845/7F8AF908BD6A41D52D504CFA2F693A725157E570/[/img]
+[i]5体目のゾンビを倒した瞬間にクエスト達成。ポイントもすぐ入ります。[/i]
 
-デイリー・ウィークリークエスト、実績、シーズンランキングと称号。Economy MOD と組み合わせると、ポイントをサバイバーコインに交換できます。
+必須：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library[/url]｜シングル・マルチ対応｜途中からの追加も削除もOK。進行状況はセーブに残り、入れ直せば元に戻ります
 
-[h2]📦 必要な MOD[/h2]
-[list]
-[*] [b]必須：[/b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library[/url]
-[*] [b]任意：[/b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3801482125]Minidoracat Economy[/url]（マルチプレイサーバーでポイントをサバイバーコインに交換）
-[*] シングルプレイとマルチプレイの両方で使えます。マルチプレイではサーバー側でこの MOD を有効にする必要があります
-[*] [b]途中追加・削除：[/b]どちらも可能。途中追加では現在のキャラクターのゾンビ撃破数・今の命での生存日数・スキルレベルを自動で取り込みます（取り込みで解除した実績はコインになりません）。それ以外の統計は導入した日から数えます。削除しても進行状況はセーブに残り、入れ直せば戻ります
-[*] [b]対応言語：[/b]繁體中文、简体中文、English、日本語、한국어、Русский、Español、Português、Türkçe、Français、Polski、Deutsch（翻訳の問題はお知らせください）
-[/list]
+[h2]✨ 3つのポイント[/h2]
+[h3]毎日新しいクエスト[/h3]
+毎日、個人クエスト3件と全体クエスト1件が届きます。テーマは戦闘、建築、料理、釣りなど11種類で、未完了の個人クエストは1日1件まで無料で入れ替えられます。「追跡」を押すと、画面左上に進み具合が出ます。
 
-[h2]🚀 クイックスタート[/h2]
+[h3]実績でもらえる称号は、みんなに見える[/h3]
+[img]https://images.steamusercontent.com/ugc/16795132367277484712/7F6189B4C8B98FB7062DAA4B4B5DB5C30E8ACA8E/[/img]
+実績は約115種類。多くは5段階で、プラチナになると称号がもらえます。マルチプレイでは頭上、チャット、ランキングに表示されます。
+
+[h3]友だちと競う、一緒に戦う[/h3]
+シーズンが終わると、ランキングの順位に応じてポイントと称号がもらえます。ポイントを預けてチームで時間内の撃破目標に挑んだり、押し寄せる大群を力を合わせて撃退したりもできます。
+
+[h2]🚀 はじめ方[/h2]
 [olist]
-[*] ファミリーツールバーのトロフィーアイコンで「クエストと実績」を開きます
-[*] デイリークエストの「追跡」を押すと、画面左上に進捗が表示され、長いクエスト名は自動で折り返されます
-[*] クエスト達成や実績解除でポイントを稼ぎ、「ランキング」で順位を確認します
-[*] 「ポイント」ページでポイントを使えます：追加の入れ替え、連続達成シールド、ポイント称号と称号の色。サーバーに Economy MOD があればサバイバーコインにも交換できます
+[*] [b]ウィンドウを開く：[/b]Minidoracat ツールバーのトロフィーアイコン「クエストと実績」をクリック
+[*] [b]クエストを追跡：[/b]「デイリー」で「追跡」を押したら、あとは普段通り遊ぶだけ
+[*] [b]ポイントを使う：[/b]「ポイント」ページで、クエストの追加入れ替え、連続達成シールド、ポイント称号
+[*] [b]大群を開く（管理者）：[/b]出したい場所に立ち、「管理 > 大群」で「地点名」を入力して「現在地を追加」→「自動の大群」をオン →「適用」→「変更を適用」
 [/olist]
 
-[h2]✨ 主な機能[/h2]
-[list]
-[*] [b]デイリー・ウィークリークエスト[/b]：好みのテーマから抽選、1 日 1 回入れ替え可能
-[*] [b]全体目標と連続日数[/b]：サーバー全体で挑む週間目標と、毎日続けるとマイルストーン報酬
-[*] [b]分隊契約[/b]：マルチプレイサーバーで数人がポイントを預けてチームを組み、制限時間内に一緒に撃破目標を達成
-[*] [b]大群[/b]：大群を撃退して称号を獲得。ポイントを出し合って難易度を選び、大群を追加することもできます
-[*] [b]実績と称号[/b]：実績は 5 段階、プラチナで称号、高ランクの解除はサーバー全体に通知
-[*] [b]ランキングとシーズン[/b]：8 カテゴリのランキング。シーズン終了時に順位で報酬と称号
-[*] [b]ポイントの使い道[/b]：クエストの追加入れ替え、連続達成シールド、ポイント称号と称号の色。Economy MOD と組み合わせればサバイバーコインにも交換
-[*] [b]管理パネル[/b]：しきい値・クエスト・シーズン・ポイントをゲーム内で調整、変更は元に戻せます
-[/list]
-📖 [b]遊び方、管理パネル、サンドボックス設定、よくある質問：[/b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3827763966]Quests & Achievements Mod Guide: Quests, Achievements, Leaderboards & Admin Panel[/url]（英語）
+[h2]❓ よくある質問[/h2]
+[b]ランキングはシングルでも使えますか？[/b]使えます。ただし載るのは自分だけです。シーズンの精算もあり、ポイントと称号がもらえます。
+[b]シングルではポイントを何に使えますか？[/b]クエストの追加入れ替え、連続達成シールド、ポイント称号です。称号の色と分隊契約はマルチプレイ専用です。サバイバーコインへの交換は Economy を入れた専用サーバーだけで、自分で立てた Host では使えません。
+[b]遊んでいる途中のセーブに入れたら、それまでの記録は？[/b]ゾンビの撃破数、生存日数、スキルレベルは取り込まれ、条件を満たす実績はすぐ解除されます。ほかは入れた日から数えます。
+[b]ポイントを使うと順位は下がりますか？[/b]下がりません。順位は獲得したポイントで決まります。
+[b]大群が一度も来ないのはなぜ？[/b]初期設定ではオフです。管理者が場所を登録してオンにする必要があります。シングルでは自分が管理者です。
+[b]サバイバーコインへの交換がずっと「保留中」？[/b]サーバー管理者が、Economy の管理画面にある「連携ソース」で、このMODの「1日の発行上限」を設定する必要があります（初期値は0）。
 
-[h2]🔗 Minidoracat の MOD 一覧[/h2]
-すべての MOD を[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3809297109]Minidoracat 全シリーズ コレクション[/url]にまとめています。必要なものを選んでサブスクライブしてください。
-作者のサーバー：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3855020552]Minidoracat B42 PVE サーバー MOD コレクション[/url]（台湾ホスト・PVE 専用）。
+[h2]➕ ほかにもあります[/h2]
+ウィークリークエストとサーバー全体の目標／毎日続けるともらえる連続達成の報酬／新人クエスト／ポイント2倍などの期間限定イベント／ポイントを出し合って呼ぶ追加の大群／クエスト、実績、シーズン、ポイントをゲーム内で調整できる管理パネル。
+📖 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3827763966]詳しい説明：各機能のルール、ポイントの使い道、サーバー設定、管理パネル[/url]（英語）
 
-[h2]💬 報告と交流[/h2]
-[list]
-[*] [url=https://github.com/Minidoracat/MinidoracatQuestFor42/issues]GitHub Issues[/url]
-[*] [url=https://discord.gg/Gur2V67]Discord[/url]
-[/list]
+[h2]📦 任意MODと対応言語[/h2]
+任意：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3801482125]Minidoracat Economy[/url]（ポイントをサバイバーコインに交換、専用サーバーのみ）、[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3763913359]Minidoracat MiniMap[/url]（ミニマップに大群の範囲を表示）
+対応言語：繁體中文、简体中文、English、日本語、한국어、Русский、Español、Português、Türkçe、Français、Polski、Deutsch（翻訳の問題はお知らせください）
 
-[h2]☕ 作者を応援[/h2]
-役に立ったら、このページで 👍 を押し、GitHub で ⭐ を付けてください。より多くのプレイヤーに見つけてもらえます。
-この MOD は今後もずっと無料で、ソースコードは GitHub で公開しています。気に入ったらコーヒーを一杯おごってください。支援はサーバーと MOD 開発に使います。
-[url=https://ko-fi.com/minidoracat][img]https://raw.githubusercontent.com/Minidoracat/workshop-resources/refs/heads/main/badges/badge_kofi.png[/img][/url] [url=https://github.com/Minidoracat/MinidoracatQuestFor42][img]https://raw.githubusercontent.com/Minidoracat/workshop-resources/refs/heads/main/badges/badge_github.png[/img][/url]
-
-[b]#Minidoracat[/b]
+🔗 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3809297109]Minidoracat 全シリーズ[/url]｜[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3855020552]作者のサーバーのMODコレクション[/url]（台湾ホスト・PVE 専用）
+💬 [url=https://github.com/Minidoracat/MinidoracatQuestFor42/issues]不具合の報告（GitHub）[/url]｜[url=https://discord.gg/Gur2V67]Discord[/url]
+☕ 役に立ったら、このページで 👍 をお願いします。MODはずっと無料です。[url=https://ko-fi.com/minidoracat]コーヒーをおごる[/url]こともできます。
 
 Workshop ID: 3827762894
 Mod ID: MinidoracatQuestFor42

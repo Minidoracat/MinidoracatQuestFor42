@@ -1,0 +1,9 @@
+# Workshop 頁上方的圖片列，由上到下；格式見 pz-family-docs/workshop-page.md
+gif/quest-done-en.gif
+gif/one-hit-three-en.gif
+gif/horde-result-en.gif
+en/01-daily-en.jpg
+en/03-achievements-en.jpg
+en/04-leaderboard-en.jpg
+en/16-contracts-en.jpg
+en/08-admin-basic-en.jpg

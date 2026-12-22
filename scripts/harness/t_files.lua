@@ -34,6 +34,11 @@ return function(T)
         if input and fault.shortSkip then
             input.skipBytes = function(_, n) return n - 1 end
         end
+        if input and fault.grow then   -- a row is appended while the first one is read
+            local available, readLine, more = input.available, input.readLine, 0
+            input.available = function() return available() + more end
+            input.readLine = function() more = #fault.grow + 2; return readLine() end
+        end
         return input
     end
     function ms:writer(path)
@@ -373,11 +378,16 @@ return function(T)
 
     start({}); log.batch(function() paid("m1"); paid("m2") end)
     local day = T.files[new(ev)].lines
-    day[3] = one   -- by someone else
+    fault = { grow = one }; T.advance(1000); log.tick(T.now)
+    fault = {}; day[3] = one   -- by someone else
+    T.check(#log.buffer == 2, "a file that grows while it is read back: read again")
     T.advance(1000); log.tick(T.now); paid("m3")
     T.check(#day == 3 and #log.buffer == 1, "a row of someone else before the read back: a minute's wait")
     T.advance(60000); log.tick(T.now)
     T.check(log.flush() and #day == 4 and day[3] == one and day[4]:find("m3", 1, true), "  then the new row goes after it, the ones that were there are not written again")
+    start({ [old(ev)] = file() }); fault.lostAck = true; paid("m4"); fault = {}
+    T.files[new(ev)].lines[2] = one
+    T.check(log.flush() and rows('"m4"') == 1 and T.files[new(ev .. ".migrated.txt")], "  an old file gets its receipt all the same")
 
     start({})
     local ok, err = pcall(log.batch, function()
@@ -415,14 +425,19 @@ return function(T)
     start({ [old(dayFile())] = file(one) }); T.unreadable[old(ev)] = true
     paid("wait"); T.unreadable = {}
     T.now = T.now - 3600000; log.tick(T.now)
-    T.check(rows("wait") == 1 and #log.buffer == 0, "  nor the retry of a file that could not be read")
+    T.check(rows("wait") == 0, "  nor the retry of a file that could not be read: a minute from then")
+    T.advance(60000); log.tick(T.now)
+    T.check(rows("wait") == 1 and #log.buffer == 0, "    and it is written")
     paid("gone"); T.files[new(ev)] = nil; T.advance(1000); log.tick(T.now)
     T.now = T.now - 3600000; log.tick(T.now)
     T.check(rows("gone") == 0, "  nor the minute a file moved away is waited for")
-    for _ = 1, 2 do T.advance(60000); log.tick(T.now) end
-    T.check(rows("gone") == 1 and #log.buffer == 0, "    which starts again")
+    T.advance(60000); log.tick(T.now)
+    T.now = T.now - 30000; log.tick(T.now)
+    T.check(rows("gone") == 1 and #log.buffer == 0, "    which starts again, and is not waited for twice")
 
     T.section("files: real operations write once, before the next tick")
+    local vanilla = ISHandcraftAction
+    ISHandcraftAction = { performRecipe = function(self) return self.logic:performCurrentRecipe() end }
     start({})
     local ada, boss = T.player { name = "Ada" }, T.player { name = "Boss", admin = true }
     T.cmd(ada, "hello"); T.cmd(boss, "hello"); T.tick(12)
@@ -462,11 +477,19 @@ return function(T)
         Q.Trackers[name] = record
         T.check(opens == 1 and rows('"' .. event .. '"') == 2, "two records in one " .. event .. ": one append")
     end
-    local craft = {}
-    function craft.complete() return true end
-    Q.Trackers.wrap("Craft", craft, "complete", function() paid("Craft"); paid("Craft") end)
-    opens = 0; craft.complete({ character = ada })
-    T.check(opens == 1 and rows('"Craft"') == 2, "two records of one finished action: one append")
+    ada.isAnimal = function() return false end
+    local action = { complete = function() return true end }
+    Q.Trackers.wrap("Action", action, "complete", function() paid("Action"); paid("Action") end)
+    opens = 0; action.complete({ character = ada })
+    T.check(opens == 1 and rows('"Action"') == 2, "two records of one finished action: one append")
+    Q.Stats.add(ada, "craft.count", 24); Q.Stats.add(ada, "cook.count", 9)
+    op("a dish that unlocks two achievements", function()
+        ISHandcraftAction.performRecipe({ character = ada, logic = { performCurrentRecipe = function() return true end },
+            craftRecipe = { getCategory = function() return "Cooking" end, isSmithing = function() return false end,
+                involvesSkill = function() return false end } })
+    end, "achv", "points")
+    T.check(rows('"id":"craft"') == 1 and rows('"id":"cook"') == 1, "  both")
+    ISHandcraftAction = vanilla
     local before = rows('"k"')
     T.cmd(boss, "admin", { op = "season.apply", days = 14 })   -- the batch of commands after the last tick
     T.check(rows('"k"') == before + 2 and restart() and rows('"k"') == before + 3, "a command after the last tick is there after the restart, once")

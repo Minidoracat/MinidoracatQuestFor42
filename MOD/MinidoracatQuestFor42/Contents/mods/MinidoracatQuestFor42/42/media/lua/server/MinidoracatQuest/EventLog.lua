@@ -87,8 +87,11 @@ function save(late)
         local now = getTimestampMs()
         local path = Q.Store.path("events-" .. day .. (L.part[day] and "-" .. L.part[day] or "") .. ".json")
         local state = L.journals and L.journals[path]
-        -- more than a minute to go: the clock was set back
-        if not state or (state.retryAt and (now >= state.retryAt or now < state.retryAt - 60000)) then
+        if state and state.retryAt then
+            state.retryAt = math.min(state.retryAt, now + 60000)   -- the clock was set back: a minute from now
+            if now >= state.retryAt then state = nil end
+        end
+        if not state then
             local unusable
             state, unusable = Q.Store.journal(path, 1000000)
             if not state then
@@ -118,8 +121,8 @@ function save(late)
         elseif state.blocked then
             -- its end is not what was written here: read again in a minute, then the rows go after what is there (a row may
             -- stand twice). Not at once: a disk that keeps doing this would be filled with copies. One that went away was
-            -- waited for already.
-            state, waiting = { retryAt = state.goneAt and now or now + 60000 }, 0
+            -- waited for already: the next write opens it anew.
+            state, waiting = not state.goneAt and { retryAt = now + 60000 } or nil, 0
         end
         journals[path] = state
         for i = done + 1, #rows do

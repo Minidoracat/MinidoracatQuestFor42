@@ -353,7 +353,8 @@ local function tail(input, pos, lines, separator)
         local raw = input:readLine()
         local remain = input:available()
         n = n + 1
-        if not raw or not remain then return nil end
+        -- a whole row leaves more behind than its text: with bytes still to read, less means the file grew meanwhile
+        if not raw or not remain or (remain > 0 and left - remain <= #raw) then return nil end
         if not lines[n] or left - remain <= #raw or not Q.Util.matchesBytes(lines[n], raw) then return false, n - 1 end
         left = remain
     end
@@ -558,12 +559,12 @@ function St.verify(state)
     if size == nil then return nil end
     -- A bounded event queue may have evicted some of this batch before readback recovered.
     local done = n and math.max(0, n - (state.evicted or 0))
-    if size == false then state.blocked = true; return done end
-    if size > state.pos then state.separator = false end
-    if state.bare and n > 0 then
+    if state.bare and n and n > 0 then
         if state.bare == true then state.bare = state.pending[1] end
         if mark(path, state.bare) then state.bare = nil end
     end
+    if size == false then state.blocked = true; return done end
+    if size > state.pos then state.separator = false end
     state.pos, state.count, state.pending, state.created = size, state.count + n, nil, true
     state.evicted = nil
     return done

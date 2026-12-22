@@ -614,13 +614,12 @@ local function setStatus(st)
     st.at, st.rev = t, Q.Store.root().config.rev
     st.time = string.format("%d-%s-%s %s:%s:%s UTC", y, pad2(m), pad2(d), pad2(math.floor(s / 3600)),
         pad2(math.floor(s / 60) % 60), pad2(s % 60))
-    st.legacy = Cf.file.legacy or nil
-    st.conflict = Cf.file.conflict or nil
+    -- a file the first look did not use (syncFile) is still there: the History tab says where
+    local path = Q.Store.path(Cf.FILE)
+    st.kept = Q.Store.hasNew(path .. ".kept.txt") or Q.Store.hasNew(path .. ".bad.txt") or nil
     Cf.file.status = st
     if not writeText(Cf.STATUS_FILE, U.encode(st, true)) then U.log("status.json write failed") end
-    if st.conflict then
-        U.log("config.json migration unconfirmed; stop the server and check both roots and the receipt: " .. Q.Store.path(Cf.FILE))
-    elseif st.why == "read" or st.why == "write" then
+    if st.why == "read" or st.why == "write" then
         U.log("config.json could not be " .. (st.why == "read" and "read" or "written") .. " (" .. st.source .. ")")
     elseif not st.ok then
         U.log("config.json not applied (" .. st.source .. "): " .. U.logSafe(st.why)
@@ -632,26 +631,18 @@ local function setStatus(st)
     end
 end
 
-local function readConfig()
-    local lines, legacy, conflict = Q.Store.readPrivate(Q.Store.path(Cf.FILE), 100000, false)
-    Cf.file.conflict, Cf.file.legacy = conflict, legacy
-    return lines, legacy
-end
+local syncFile
 
--- writes the settings in effect to config.json
-local function mirror(source)
-    local lines, legacy = readConfig()
-    if lines == false then return setStatus({ ok = false, source = source, why = "read" }) end
-    if legacy then
-        -- Keep the exact parse error for the administrator instead of replacing it with an I/O error.
-        local f = Cf.file
-        if f.status and f.status.legacy and f.last == stripBom(table.concat(lines, "\n")) then return end
-        f.last = nil
-        return setStatus({ ok = false, source = source, why = "write" })
+-- writes the settings in effect to config.json; replace: whatever file is there was looked at
+local function mirror(source, replace)
+    if not replace then
+        local lines, legacy, both = Q.Store.readPrivate(Q.Store.path(Cf.FILE), 100000)
+        if legacy or both then return syncFile(source) end   -- not looked at yet (locked, or the folder took no file)
+        if lines == false then return setStatus({ ok = false, source = source, why = "read" }) end
     end
     local text = U.encode(Cf.overrides(), true)
     if writeText(Cf.FILE, text) then
-        Cf.file.last, Cf.file.legacy = text, false
+        Cf.file.last = text
         setStatus({ ok = true, source = source })
     else
         setStatus({ ok = false, source = source, why = "write" })
@@ -667,6 +658,22 @@ local function same(a, b)
         if a[k] == nil then return false end
     end
     return true
+end
+
+-- tree is what the overrides were before one of the changes the history still holds; both: with two files and a full
+-- history an earlier state may have dropped out of it, so what is not known to be newer counts as earlier
+local function past(tree, both)
+    local state, h = U.copy(Cf.overrides()), Q.Store.root().history
+    if same(tree, state) then return false end
+    for i = #h, 1, -1 do
+        for j = h[i].undoable == false and 0 or #(h[i].changes or {}), 1, -1 do   -- horde.now, season.length: not settings
+            local c = h[i].changes[j]
+            local segs = Cf.parsePath(c.path)
+            if c.before == nil then delAt(state, segs) else setAt(state, segs, U.copy(c.before)) end
+        end
+        if same(tree, state) then return true end
+    end
+    return both and #h >= C.LIMIT.HISTORY
 end
 
 -- changes that turn the overrides into tree: set each family that differs, del each family the file leaves out
@@ -798,8 +805,8 @@ function Cf.migrate(tree)
     return changed
 end
 
--- source "boot" | "file"
-local function applyFile(text, source, lines)
+-- source "boot" | "file" | "panel"; first: lines are from the first look at a file of before the folder moved
+local function applyFile(text, source, lines, first)
     local tree, why, line = U.decode(text, Cf.FILE_BYTES)
     if type(tree) ~= "table" or not string.find(text, "^%s*{") then
         return setStatus({ ok = false, source = source, why = why == "TOO_LARGE" and "too large" or "json", line = line })
@@ -815,38 +822,68 @@ local function applyFile(text, source, lines)
         Q.Audit.add("admin", Cf.FILE_ACTOR, nil, { op = "cfg.file" })
         if Q.EventLog then Q.EventLog.write("admin", Cf.FILE_ACTOR, { op = "cfg.file" }) end
     end
-    if Cf.file.legacy then
-        if not Q.Store.adopt(Q.Store.path(Cf.FILE), lines, false) then
-            Cf.file.last = nil
-            readConfig()
-            return setStatus({ ok = false, source = source, why = "write" })
-        end
-        Cf.file.legacy = false
+    if first and not Q.Store.adopt(Q.Store.path(Cf.FILE), lines, false) then
+        Cf.file.last = nil
+        return setStatus({ ok = false, source = source, why = "write" })
     end
-    if migrated then mirror(source)
+    if migrated then mirror(source, false)
     else setStatus({ ok = true, source = source, changed = #changes }) end
 end
 
-local function syncFile(source)
-    local f = Cf.file
-    local previous = f.legacy
-    local lines, legacy = readConfig()
-    if lines == false then
+-- the overrides tree of a file that would apply, else nil
+local function parse(lines)
+    local text = stripBom(table.concat(lines, "\n"))
+    local tree = string.find(text, "^%s*{") and U.decode(text, Cf.FILE_BYTES)
+    if type(tree) ~= "table" then return nil end
+    Cf.migrate(tree)
+    local changes = changesTo(tree)
+    return (#changes == 0 or validateAll(changes)) and tree or nil
+end
+
+function syncFile(source)
+    local f, path = Cf.file, Q.Store.path(Cf.FILE)
+    local lines, legacy, both = Q.Store.readPrivate(path, 100000)
+    local first = legacy or both
+    if lines == false and not (first and Q.Store.opens(path)) then
         f.last = nil
         return setStatus({ ok = false, source = source, why = "read" })
     end
-    if not lines then return mirror(source) end
+    if first then
+        -- The first look at files from before the folder moved. The settings in effect are in the world, so a file that
+        -- would not apply, or that is one of their earlier states, is not used: it is kept and they are written out.
+        -- Anything else is an owner's edit (or the settings themselves) and applies below.
+        local two = both or Q.Store.hasNew(path .. ".bad.txt")   -- a crash after it was set aside
+        local tree = lines and parse(lines)
+        if not tree or past(tree, two) then
+            local kept = true
+            if not tree then kept = legacy and two or Q.Store.setAside(path)
+            elseif both then kept = Q.Store.writeLines(path .. ".kept.txt", lines, false) end
+            if not kept then
+                f.last = nil
+                return setStatus({ ok = false, source = source, why = "write" })
+            end
+            -- cut short: by the game, or by a crash while the old file was being copied; the old one decides
+            if not tree and both then return syncFile(source) end
+            U.log("config.json: the " .. (both and "new" or "old")
+                .. " file does not apply or is older than the settings in effect; not used, settings written again")
+            mirror(source, true)
+            -- the receipt last: a crash in between leaves two files, and the new one is the settings in effect or cut short
+            if f.status.ok then Q.Store.adopt(path, nil, false) end
+            return
+        end
+    end
+    if not lines then return mirror(source, true) end
     local text = stripBom(table.concat(lines, "\n"))
-    if text == f.last and legacy == previous then return end
+    if text == f.last and not first then return end
     f.last = text
-    if legacy then U.log("legacy settings source: Zomboid/Lua/" .. Q.Store.path(Cf.FILE)) end
-    applyFile(text, source, lines)
+    if legacy then U.log("legacy settings source: Zomboid/Lua/" .. path) end
+    applyFile(text, source, lines, first)
 end
 
 -- true, historyId, rev | false, code, detail
 function Cf.apply(changes, summary, actor)
     local ok, id, rev = applyChanges(changes, summary, actor)
-    if ok then mirror("panel") end
+    if ok then mirror("panel", false) end
     return ok, id, rev
 end
 
@@ -867,7 +904,7 @@ function Cf.undo(historyId, actor)
     local ok, detail = validateAll(changes)
     if not ok then return false, CODE.BAD_CONFIG, detail end
     local id, rev = write(changes, "undo #" .. tostring(historyId), actor)
-    mirror("panel")
+    mirror("panel", false)
     return true, id, rev
 end
 
@@ -897,7 +934,7 @@ function Cf.fileBoot()
     syncFile("boot")
 end
 
--- Server.onTick: poll for manual edits. Never regenerate a missing file that has a migration receipt.
+-- Server.onTick: poll for manual edits.
 function Cf.fileTick(now)
     local f = Cf.file
     if f.nextPoll == nil or now < f.nextPoll then return end

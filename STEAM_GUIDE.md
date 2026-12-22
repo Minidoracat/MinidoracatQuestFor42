@@ -664,7 +664,7 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3827762894
 === ⚙️ 設定檔 config.json
 管理面板的設定（限時活動與賽季長度除外）也存成檔案，不進遊戲也能改。看面板「變更紀錄」或 console 的 settings files:。以下位置相對於伺服器的使用者目錄（預設 ~/Zomboid，Windows 為 %USERPROFILE%\Zomboid，指定 -cachedir 時用該目錄）。
 mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器名>/（42.23.0 起）
-舊位置 Lua/MinidoracatQuest/<伺服器名>/（42.22.2 以前）：升級後第一次用到時核對、轉存，之後不再寫入。
+舊位置 Lua/MinidoracatQuest/<伺服器名>/（42.22.2 以前）：升級後第一次用到時複製到新位置，之後只當備份。
 單人把最後一層換成 sp_<存檔名>，例如 sp_Riverside/config.json。
 [table]
 [tr][th]檔案[/th][th]用途[/th][/tr]
@@ -676,7 +676,7 @@ mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器名>/（42.23.0 起
 [*] [b]約一分鐘內生效[/b]：伺服器每 60 秒讀一次，內容變了就檢查並套用，記一筆「從 config.json 套用」的變更紀錄，可以在面板復原。伺服器停著時改的，下次開服套用。
 [*] [b]只寫要改的值[/b]：沒寫的值都用預設；整組拿掉（例如刪掉 "exchange"）就是那一組回到預設。門檻、輪替這類清單一次寫整串；成就的 titles 也是整份，沒寫的那一級沒有稱號。
 [*] [b]有錯整份不套用[/b]：JSON 格式錯，或有值超出範圍、名稱打錯時，目前的設定不變；status.json、伺服器 console 與面板「變更紀錄」頁寫出 JSON 停在第幾行，或出錯的欄位（例如 daily.pool.d_kill.target）。
-[*] [b]面板套用或復原[/b]會蓋掉還沒讀到的手動修改。重設請寫 {}，不要刪檔。舊設定有錯時在原位置修好，約一分鐘後再看同步狀態。
+[*] [b]面板套用或復原[/b]會蓋掉還沒讀到的手動修改。重設請寫 {}，不要刪檔。旁邊的 config.json.kept.txt 或 .bad.txt 是更新時沒採用的設定，要用就把內容貼回 config.json。
 [*] [b]面板開著時檔案被套用[/b]：開著的管理面板會跟著換成新的設定。還沒套用的修改如果改到同一項設定，按「套用」時會被擋下並清掉（底部列會說清掉幾項），請在重新載入的設定上重做；改的是別的設定就照常套用。之後在「變更紀錄」按「復原」也會被擋下並重新載入。另一位管理員在面板改了設定時也一樣。
 [*] [b]面板沒有的設定[/b]：排行榜（boards）、共同目標輪替（goal.rotation）、新手稱號與天數（newbie.title、newbie.days）只能改這個檔。
 [*] [b]屍潮（hordes）[/b]：屍潮分頁的所有設定：enabled、windows（最多 8 個 {days, from, to, chance, preset, leadMin, waitMin}：days 是像 "12345" 的字串，1 是星期一；from、to 是 "HH:MM"；chance 是每小時的機率；preset 是這個時段用的方案 id；整串一起寫）、maxPerDay、resumeMin（重啟前排定或打到一半的屍潮，開機後幾分鐘不開波，0～60）、corpses（{max, afterMin}：屍體最多留幾具 0～5000，0 是不清；結束後幾分鐘清掉其餘的 0～240）、presets（方案 id 對方案，最多 8 個，default 一定在；方案 id 英文字母開頭，只能有英數、_、-；每個方案有 name、waves（最多 10 個 {base, perPlayer}，perPlayer 是每多 1 人加 base 的幾 %；整串一起寫）、kinds（種類 id 對權重，內建 vanilla、runner）、points（種類 id 對每隻積分；沒寫的種類照 vanilla）、hp（種類 id 對耐打倍率 0.1～10）、limitMin、restSec、maxAlive、cap）、spots（最多 32 個 {name, x, y, z}，整串一起寫）。時段的 preset 找不到方案、方案名稱空白（default 可以留空）或重名時整份不套用。default 以外的方案少寫的鍵（name、hp 除外）在讀檔時照預設補上並寫回檔案；hp 沒寫就是 1 倍。各欄範圍與範例見 GitHub README。
@@ -742,9 +742,9 @@ mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器名>/（42.23.0 起
 [/table]
 [list]
 [*] [b]Global ModData 17 張表[/b]：跟著世界存檔備份與回滾，不放 Steam 帳號與私人資料。
-[*] [b]升版[/b]：開服時核對轉存有效設定，當日首次寫入時轉存當日事件。舊檔保留；過往日期到舊目錄查，每日一檔、自行封存，同一天不要重複加總。
-[*] [b]舊版已經在 42.23 開過服[/b]：舊版會把之後的紀錄寫進新資料夾，兩邊出現同名檔，本版會暫停那個檔（不含已停用的 identity.txt 和它的轉存紀錄）。停服、備份兩處後，用 GitHub 上的 scripts/upgrade_roots.py 先 plan、沒有 BLOCK 才 apply；它把兩段接起來、寫上完成紀錄，舊資料夾不改、被改寫的新檔先存到備份資料夾。標 BLOCK 的請照原因人工決定；中途失敗照 apply-log.txt 還原後重跑 plan。
-[*] [b]備份與降版[/b]：停服，帳號、世界存檔與兩版資料夾（含 .migrated.txt 結尾的轉存紀錄）一起備份。兩邊同名卻未確認轉存、檔案損壞或遺失，可能暫停相關檔案的讀寫。不要刪新檔試錯。降版前先核對並保留新增紀錄，再把最新資料還原到舊位置，搭配對應的世界存檔。降版期間有新增資料，再升版前須停服對帳，從乾淨快取重新轉存，不沿用舊收據。
+[*] [b]升版[/b]：照常開服就好，不用搬檔、合併或改設定。設定在開服時複製，當日事件在當天第一次寫入時複製。舊檔保留；過往日期到舊目錄查，每日一檔、自行封存，同一天不要重複加總。
+[*] [b]舊版已經在 42.23 開過服[/b]：兩個資料夾會有同名檔，一樣照常開服就好；被 42.23.0-0.10.1～0.11.1 停用的伺服器也會自己恢復。事件從新資料夾的檔接著寫（那天的前半段在舊資料夾），屍潮編號取最大的，設定以目前生效的為準。舊資料夾不會被改。
+[*] [b]備份與降版[/b]：停服，帳號、世界存檔與兩個資料夾（含 .migrated.txt 結尾的檔）一起備份。遊戲退回 42.22.2 以前會重新讀舊資料夾：先把最新的檔案和對應的世界存檔一起還原到舊位置。之後再升版時不會再讀舊資料夾，降版期間的紀錄和設定要自己帶過去。
 [/list]
 === ⚙️ 給 MOD 作者
 其他 MOD 可以在伺服器端用 MinidoracatQuest.v1 加統計、成就、每日任務、「職業」類排行榜與屍潮種類。完整範例與欄位限制見 GitHub README 的「給其他 MOD 的 API」：

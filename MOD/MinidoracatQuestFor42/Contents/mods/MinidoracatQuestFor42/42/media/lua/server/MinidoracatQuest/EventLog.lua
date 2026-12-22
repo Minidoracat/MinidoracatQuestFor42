@@ -47,11 +47,6 @@ function L.write(kind, user, fields)
     buf[#buf + 1] = { day = string.gsub(Q.Clock.dayKey(t), "%-", ""), line = table.concat(parts) }
 end
 
-local function validEvent(line)
-    local event = U.decode(line, #line)
-    return type(event) == "table" and Q.Contract.isFinite(event.t) and type(event.k) == "string" and event.k ~= ""
-end
-
 function L.flush()
     local buf = L.buffer
     if #buf == 0 then return true end
@@ -63,21 +58,30 @@ function L.flush()
     end
     local keep, journals = {}, {}
     for _, day in ipairs(order) do
-        local path = Q.Store.path("events-" .. day .. ".json")
+        L.part = L.part or {}
+        local now = getTimestampMs()
+        local path = Q.Store.path("events-" .. day .. (L.part[day] and "-" .. L.part[day] or "") .. ".json")
         local state = L.journals and L.journals[path]
-        if not state or (state.retryAt and getTimestampMs() >= state.retryAt) then
-            local damaged
-            state, damaged = Q.Store.journal(path, 1000000, validEvent)
+        if not state or (state.retryAt and now >= state.retryAt) then
+            local unusable
+            state, unusable = Q.Store.journal(path, 1000000)
             if not state then
-                U.log("event file unreadable or migration incomplete: " .. path)
-                -- Don't repeatedly parse a whole day's history while it needs operator repair.
-                state = { retryAt = getTimestampMs() + (damaged and 600000 or 60000) }
+                U.log("event file cannot be " .. (unusable and "used, the day goes on in another: "
+                    or "read or copied, trying again in a minute: ") .. path)
+                state = { retryAt = now + 60000, unusable = unusable }
             end
         end
-        journals[path] = state
         local rows = byDay[day]
         local done = not state.retryAt and Q.Store.append(state, rows) or 0
         local waiting = state.pending and (#state.pending - (state.evicted or 0)) or 0
+        if state.full or state.unusable then
+            L.part[day], waiting = (L.part[day] or 1) + 1, 0
+        elseif state.blocked then
+            -- its end is not what was written here: read again in a minute, then the rows go after what is there (a row may
+            -- stand twice). Not at once: a disk that keeps doing this would be filled with copies.
+            state, waiting = { retryAt = now + 60000 }, 0
+        end
+        journals[path] = state
         for i = done + 1, #rows do
             keep[#keep + 1] = { day = day, line = rows[i], pending = i <= waiting and state or nil }
         end

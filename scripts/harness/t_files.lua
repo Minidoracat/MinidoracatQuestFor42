@@ -55,13 +55,19 @@ return function(T)
         function w:writeln(line)
             if fault.limit == 0 then return end
             if fault.limit then fault.limit = fault.limit - 1 end
-            if fault.torn then f.torn = true; line = line:sub(1, 8) end
-            emit(self, line)
+            emit(self, fault.torn and line:sub(1, 8) or line)
+            if fault.torn then f.torn = true end
             if fault.lostAck then fault.blind = true end
             if fault.shortAck then fault.shortSkip = true end
         end
         if fault.close then w.close = function() error("close failed") end end
         return w
+    end
+    function ms:dataOutput(path) return T.fileOutput(new(path)) end
+    function ms:delete(path)
+        local had = T.files[new(path)] ~= nil
+        T.files[new(path)] = nil
+        return had
     end
     local origStorage, origCache, origExists = getModStorage, getMyDocumentFolder, fileExists
     function getModStorage() return ms end
@@ -103,45 +109,44 @@ return function(T)
     poll()
     T.check(Q.Config.get().exchange.perDay == 8 and Q.Config.file.status.ok, "only the active root is polled")
     T.unreadable[new(cfg)] = true; poll()
-    T.check(Q.Config.file.status.why == "read" and not Q.Config.file.status.conflict,
-        "a temporary read error on a migrated file is not a conflict")
+    T.check(Q.Config.file.status.why == "read" and Q.Config.get().exchange.perDay == 8, "a temporary read error changes no setting")
     T.unreadable[new(cfg)] = nil; poll()
     T.check(Q.Config.file.status.ok, "recovery even when the text is unchanged")
     T.files[new(cfg)] = file("[]"); poll()
     T.check(Q.Config.file.status.why == "json" and Q.Config.get().exchange.perDay == 8, "an array must not reset the settings")
     T.files[new(cfg)] = nil; poll()
-    T.check(Q.Config.file.status.why == "read" and Q.Config.get().exchange.perDay == 8 and not T.files[new(cfg)], "a missing migrated file cannot resurrect old overrides")
-    T.section("files: unsafe input and incomplete adoption")
-    for _, f in ipairs({ { interrupt = ev }, { unknown = "cache/" .. new(ev) }, { truncate = ev } }) do
+    T.check(Q.Config.file.status.ok and Q.Config.get().exchange.perDay == 8 and T.files[new(cfg)].lines[1]:find('"perDay": 8', 1, true),
+        "a missing migrated file is written again from the settings in effect, the old one is not asked")
+    T.section("files: old files that cannot be used, or not copied")
+    for _, f in ipairs({ { unknown = "cache/" .. new(ev) }, { truncate = ev } }) do
         fault = f
         Q = boot({ [old(ev)] = file(one, two) })
         Q.EventLog.write("points", "Ada", {})
         T.check(not Q.EventLog.flush() and not T.files[new(ev .. ".migrated.txt")], "a partial or unknown journal is not adopted")
     end
-    fault = { decode = ev }
-    Q = boot({ [old(ev)] = file(one, (two:gsub("B", "B\255"))) })
-    Q.EventLog.write("points", "Ada", {})
-    T.check(not Q.EventLog.flush() and not T.files[new(ev)], "invalid event bytes are not silently replaced")
+    for name, f in pairs({ ["not text"] = { decode = ev }, ["a read that breaks off"] = { interrupt = ev } }) do
+        fault = f
+        local bad = two:gsub("B", "B\255")
+        Q = boot({ [old(ev)] = file(one, bad) })
+        Q.EventLog.write("points", "Ada", { ref = "on" })
+        T.check(Q.EventLog.flush() and #T.files[new(ev)].lines == 1 and T.files[old(ev)].lines[2] == bad,
+            name .. ": the old day stays as it is, the rest of the day starts a new file")
+    end
     fault = {}
     Q = boot({ [old(cfg)] = file(config) }, function() T.unreadable[old(cfg)] = true end)
-    T.check(Q.Config.file.status.legacy and Q.Config.file.status.why == "read" and not T.files[new(cfg)],
-        "an unreadable old file points to the old repair location")
+    T.check(Q.Config.file.status.why == "read" and not T.files[new(cfg)], "a locked old file is not hidden by a new one")
+    T.unreadable = {}; poll()
+    T.check(Q.Config.file.status.ok and Q.Config.get().exchange.perDay == 7 and T.files[new(cfg)].lines[1] == config, "the lock gone: read and copied")
     Q = boot({ [old(cfg)] = file("{") })
-    T.check(Q.Config.file.status.legacy and not T.files[new(cfg)], "invalid old settings stay at the repair location")
-    local applied, change = Q.Config.apply({ { op = "set", path = "exchange.min", value = 12 } }, "test", "admin")
-    local status = Q.Config.file.status
-    T.check(applied and status.legacy and status.why == "json" and status.line == 1,
-        "panel changes do not mask the old file's syntax error")
-    local undone = Q.Config.undo(change, "admin")
-    poll()
-    T.check(undone and Q.Config.file.status.line == 1 and not T.files[new(cfg)], "undo preserves the repair hint too")
-    T.files[old(cfg)] = file(config); poll()
-    T.check(Q.Config.file.status.ok and T.files[new(cfg)].lines[1] == config, "repair by owner then adopt")
-    T.check(Q.Store.readLines(cfg, 0) == false, "an extra row is an error, not a prefix")
-    Q = boot({ [old(cfg)] = file(config), [new(cfg)] = file("{}") })
+    local bad = new(cfg .. ".bad.txt")
+    T.check(Q.Config.file.status.ok and Q.Config.file.status.kept and T.files[new(cfg)].lines[1] == "{}"
+        and T.files[bad].lines[1] == "{" and T.files[old(cfg)].lines[1] == "{",
+        "old settings that do not parse: the ones in effect go on, the file is kept beside and the panel is told")
     Q.Config.apply({ { op = "set", path = "exchange.min", value = 12 } }, "test", "admin")
-    T.check(Q.Config.file.status.conflict and Q.Config.file.status.why == "read" and T.files[new(cfg)].lines[1] == "{}",
-        "panel flags a conflict and cannot overwrite either root")
+    T.check(Q.Config.file.status.ok and T.files[new(cfg)].lines[1]:find('"min": 12', 1, true), "panel changes reach the file")
+    T.files[new(cfg)] = T.deepcopy(T.files[bad]); T.files[new(cfg)].lines[1] = config; poll()
+    T.check(Q.Config.get().exchange.perDay == 7, "the owner's repaired text pasted into config.json applies")
+    T.check(Q.Store.readLines(cfg, 0) == false, "an extra row is an error, not a prefix")
     Q.Report.start(T.now); for _ = 1, Q.Contract.SHARDS do Q.Report.tick(T.now) end
     fault.truncate = dir .. "report-" .. Q.Clock.dayKey(T.now) .. ".json"
     local out, err = Q.Report.export(T.now)
@@ -163,11 +168,11 @@ return function(T)
     Q = boot()
     T.check(Q.Hordes.markOf("Ada").key == "old" and Q.Hordes.markOf("Bob") and plan().id == 62,
         "restart keeps both corpse marks and reads the latest id")
-    Q = boot({ [old(marks)] = file("[" .. mark .. ",{}]"), [old(seq1)] = file("60"), [new(seq1)] = file("2") })
+    Q = boot({ [old(marks)] = file("[" .. mark .. ",{}]"), [old(seq1)] = file("60"), [new(seq1)] = file("x") })
     Q.Hordes.markDeath("Bob", T.player { name = "Bob" })
+    T.check(Q.Hordes.markOf("Ada") and T.files[new(marks)].lines[1]:find('"old"', 1, true), "an entry that is no mark is left out, the others stay")
     local cur, code = plan()
-    T.check(not T.files[new(marks)] and not cur and code == "FILE_ERROR" and not T.files[new(seq2)],
-        "invalid marks and an ambiguous id file are never overwritten")
+    T.check(cur and cur.id == 61 and T.files[new(seq1 .. ".bad.txt")].lines[1] == "x", "a new id file without a number: kept beside, the old one counts")
 
     Q = boot({ [new(seq1)] = file("4294967294") })
     T.check(plan().id == 4294967295, "last representable rotation still uses the odd slot")
@@ -197,22 +202,20 @@ return function(T)
     emit("partial"); fault.torn = true
     T.check(not log.flush(), "partial line not acknowledged")
     fault = {}; T.check(not log.flush() and #T.files[new(nextDay)].lines == 2, "no blind append onto a torn line")
-    Q = boot({ [old(nextDay)] = file(one, "{") }); Q.EventLog.write("points", "Ada", {})
-    T.check(not Q.EventLog.flush() and not T.files[new(nextDay)], "broken NDJSON never gets shadowed")
-    T.files[old(nextDay)] = file(one, two)
     T.advance(60000)
-    T.check(not Q.EventLog.flush() and not T.files[new(nextDay)], "confirmed damage backs off longer than a file lock")
-    T.advance(540000)
-    T.check(Q.EventLog.flush() and #T.files[new(nextDay)].lines == 3, "a repaired day resumes after backoff")
+    local rows = T.files[new(nextDay)].lines
+    T.check(log.flush() and #rows == 3 and #rows[2] == 8 and rows[3]:find("partial", 1, true), "a minute later the row goes on its own line after it")
+    Q = boot({ [old(nextDay)] = file(one, "{") }); Q.EventLog.write("points", "Ada", {})
+    T.check(Q.EventLog.flush() and #T.files[new(nextDay)].lines == 3 and T.files[new(nextDay)].lines[2] == "{", "a row that is no JSON is copied as it is")
     Q = boot({ [old(nextDay)] = { lines = {one, two}, torn = true } })
     Q.EventLog.write("points", "Ada", {})
     T.check(Q.EventLog.flush() and #T.files[new(nextDay)].lines == 3 and T.files[new(nextDay)].lines[2] == two,
         "a complete last row without a newline survives migration")
-    local state = Q.Store.journal(nextDay, 3, function() return true end)
+    local state = Q.Store.journal(nextDay, 3)
     T.check(Q.Store.append(state, {one}) == 0 and #T.files[new(nextDay)].lines == 3, "at the read limit the next write must not make the journal unreadable")
     -- cut after the CR of CRLF: BufferedReader already ends the row there, a separator would add CR CR LF (an empty row)
     T.files[new(dir .. "events-cr.json")] = { lines = { one, two .. "\r" }, eol = "\r\n", torn = true }
-    state = Q.Store.journal(dir .. "events-cr.json", 10, function() return true end)
+    state = Q.Store.journal(dir .. "events-cr.json", 10)
     T.check(state and state.separator == false, "a file cut after CR is not given an extra line break")
     T.files[new(dir .. "events-cr.json")] = nil
     Q = boot({ [old(nextDay)] = file(one) })
@@ -243,46 +246,23 @@ return function(T)
     local c = "1\tbind\tCyd\t76561198000000160\tNEWGAME\t300"
     local three, newer = '{"t":3,"k":"C"}', '{ "exchange": { "perDay": 9 } }'
     local evDay = dir .. "events-" .. (string.gsub(Q.Clock.dayKey(T.now), "%-", "")) .. ".json"
-    local shared = { id, evDay, cfg, marks }
-    local function snapshot()
-        local out = {}
-        for _, p in ipairs(shared) do
-            for _, k in ipairs({ old(p), new(p), new(p .. ".migrated.txt") }) do
-                out[k] = T.files[k] and table.concat(T.files[k].lines, "\n") or false
-            end
-        end
-        return out
-    end
-    local function same(x, y)
-        for k, v in pairs(x) do if y[k] ~= v then return false end end
-        return true
-    end
     Q = boot({ [old(id)] = file(a, b), [new(id)] = file(c), [old(evDay)] = file(one, two), [new(evDay)] = file(three),
         [old(cfg)] = file(config), [new(cfg)] = file(newer), [old(marks)] = file("[" .. mark .. "]"),
         [new(marks)] = file("[]"), [old(seq1)] = file("60"), [new(seq2)] = file("61") })
-    local before = snapshot()
     for i = 1, 2 do
-        T.check(Q.Identity.principal(T.player { name = "Ada" }) == "Ada", "two conflicting legacy identity files do not block login")
-        Q.EventLog.write("points", "Ada", { ref = "held" .. i })
-        T.check(not Q.EventLog.flush() and #Q.EventLog.buffer >= 1, "boot " .. i .. ": the day's events wait in memory")
+        T.check(Q.Identity.principal(T.player { name = "Ada" }) == "Ada", "two retired identity files do not block login")
+        Q.EventLog.write("points", "Ada", { ref = "go" .. i })
+        local had, queued = #T.files[new(evDay)].lines, #Q.EventLog.buffer
+        T.check(Q.EventLog.flush() and #T.files[new(evDay)].lines == had + queued and T.files[new(evDay)].lines[1] == three,
+            "boot " .. i .. ": the day goes on in the new file")
         Q.Hordes.markDeath("Bob", T.player { name = "Bob" })
-        T.check(Q.Config.file.status.conflict and Q.Config.get().exchange.perDay ~= 9 and same(before, snapshot()),
-            "boot " .. i .. ": settings flag the conflict; no shared name is written in either root")
+        T.check(Q.Config.file.status.ok and Q.Config.get().exchange.perDay == 9 and Q.Hordes.markOf("Ada") == nil,
+            "boot " .. i .. ": the new settings and marks are the ones in use")
         Q = boot()
     end
     T.check(plan().id == 62, "horde ids continue from the higher slot when each root holds a different one")
-    local merged = T.deepcopy(T.files)   -- what scripts/upgrade_roots.py plan + apply leave behind
-    merged[new(evDay)], merged[old(evDay)] = file(one, two, three), nil
-    merged[old(cfg)], merged[old(marks)] = nil, nil
-    Q = boot(merged)
-    for i = 1, 2 do
-        Q.EventLog.write("points", "Ada", { ref = "merged" .. i })
-        local had, queued = #T.files[new(evDay)].lines, #Q.EventLog.buffer
-        T.check(Q.EventLog.flush() and #T.files[new(evDay)].lines == had + queued and T.files[new(evDay)].lines[3] == three,
-            "merged boot " .. i .. ": the day's file keeps both halves and grows")
-        T.check(Q.Config.file.status.ok and Q.Config.get().exchange.perDay == 9, "merged boot " .. i .. ": newest settings apply")
-        Q = boot()
-    end
+    T.check(#T.files[old(evDay)].lines == 2 and T.files[old(cfg)].lines[1] == config and T.files[old(marks)].lines[1] == "[" .. mark .. "]"
+        and T.files[old(seq1)].lines[1] == "60", "the old folder is as it was")
     T.check(#T.files[new(id)].lines == 1 and #T.files[old(id)].lines == 2, "neither retired journal was rewritten")
     getModStorage, getMyDocumentFolder, fileExists = origStorage, origCache, origExists
 end

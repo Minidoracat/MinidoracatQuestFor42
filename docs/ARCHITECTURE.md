@@ -93,7 +93,7 @@
 
 伺服器載入順序：每個模組自己 `require` 它用到的模組；指令由擁有該資料的模組在載入時用 `Server.define`／`Server.defineAdmin` 登記（`swap`、`prefs`、`board`、`exchange` 與賽季、活動、撤銷、隱藏、平衡、難度、屍潮的管理 op 由 Systems 登記；`hello`、`watch`、`seen`、`title`、`anon`、`records`、`hordeResult` 與 `cfg.*`、`acct.view`、`anom.list`、`towns.here` 由 Core 登記）。`API.lua` 依序 `require` 全部伺服器模組（Core、Systems、Catalog 的檔名照上表，`Hordes` 在 `Towns` 之後），都成功後才賦值 `MinidoracatQuest.v1`。
 
-離線測試檔的擁有者：`scripts/smoke_harness.lua`、`scripts/harness/env.lua`、`scripts/harness/modules.lua` 是 Core 的；各切片只寫自己的情境檔 `scripts/harness/t_core.lua`、`t_systems.lua`、`t_catalog.lua`、`t_client.lua`、`t_admin.lua`、`t_report.lua`、`t_hordes.lua`（屍潮伺服器）、`t_hordes_ui.lua`（屍潮客戶端）（可以再 `dofile` 自己的子檔 `t_<切片>_*.lua`）。runner 依固定順序載入存在的情境檔。
+離線測試檔的擁有者：`scripts/smoke_harness.lua`、`scripts/harness/env.lua`、`scripts/harness/modules.lua` 是 Core 的；各切片只寫自己的情境檔 `scripts/harness/t_core.lua`、`t_systems.lua`、`t_catalog.lua`、`t_client.lua`、`t_admin.lua`、`t_report.lua`、`t_hordes.lua`（屍潮伺服器）、`t_hordes_ui.lua`（屍潮客戶端）、`t_files.lua`（私有檔）、`t_upgrade.lua`（新舊資料夾）（可以再 `dofile` 自己的子檔 `t_<切片>_*.lua`）。runner 依固定順序載入存在的情境檔。
 
 ## 3. 資料
 
@@ -295,16 +295,20 @@ donate = { enabled = false, target = 10000, min = 10, day = 6, time = "21:00", p
 
 ### 3.5 私有檔
 
-- 私有目錄：`<cachedir>/mod_storage/minidoracatquestfor42/MinidoracatQuest/<serverKey>/`（`getModStorage()`，`versionMin=42.23.0`）；42.22.2 以前的舊根 `<cachedir>/Lua/MinidoracatQuest/<serverKey>/` 只在轉存時讀。`serverKey`：專服用 `getServerName()`，單人用 `sp_<getWorld():getWorld()>`，`[%w_-]` 以外換成 `_`，取不到時用 `default`。
-- 當日事件和 `config.json` 逐檔轉存。只剩舊檔時，先讀完並驗證，複製至新根、全文讀回相符，最後才寫並驗證 `<檔名>.migrated.txt`。收據含相對檔名、歷史行數及校驗值；可編輯的設定不固定內容，後兩欄為 0。雙根無收據、收據不符或有收據缺新檔時拒絕讀寫該檔，不刪檔、不回退。舊根留作凍結備份，切回前須停服核對變更。
-- 舊版（0.10.0 以前）已在 42.23 跑過：`getFileWriter` 追加只寫現根、讀取在現根有檔後不再退回舊根（42.23.0 `Lua/ModStorage.java:175-185,217-231`），留下同名、無收據的兩根，本版照上條拒用。離線用 `scripts/upgrade_roots.py` 合併，驗證照讀取端（`EventLog.validEvent`、`Config` 單一 BOM、`Hordes` 的 marks 與 seq、`Util.decode`：數字一律轉 double 且須有限、深度 16、不收 NaN、未配對的高代理逸出與原文 U+007F；工具另外從嚴擋原文 U+0080～U+009F、重複鍵，marks 擋 U+0080 以上的 `\u` 逸出，因為 Kahlua 會把它拆成多個字元），兩根須是同一個 Zomboid 資料夾裡同一台伺服器的 `Lua/MinidoracatQuest/<伺服器>` 與 `mod_storage/minidoracatquestfor42/MinidoracatQuest/<伺服器>`：journal（`events-*.json`）舊根在前、現根在後，兩半都不得為空或有孤立 CR，現根每列時間必須晚於舊根最後一列（相等也擋，順便擋下已合併過的檔）、合併後不超過 1,000,000 列；整檔（`config.json`、`marks.json`、`horde-seq-*.txt`）留現根，內容不同而舊根較晚改、序號倒退或不在 1～4294967294 就 BLOCK；`defaults.json`、`status.json`、`report-*.json` 只寫不讀。已有收據的檔照 `Store.readPrivate` 驗收據（路徑、列數、`Util.hash` 以 UTF-16 單位累加）並照讀取端驗整份現根檔，孤兒收據、收據不符、舊根 journal 不等於收據那段前綴都 BLOCK。apply 先照兩根重算、與 plan.json 逐項一致才動手（POSIX 上要求以現根檔擁有者執行）；舊根不動，和 `St.adopt` 一樣留作凍結備份。journal 先把現根原檔複製到 `<backup>/current/`，再以排他暫存檔＋`os.replace` 換成合併檔，最後寫收據（n＝舊根列數，前 n 列就是舊根）；整檔只寫 n＝0 的收據。每步動手前記 `apply-log.txt`，中途停下時沒有收據的檔照樣被拒用。
-- `identity.txt` 及其收據是舊版的私有綁定檔。遊戲和離線工具都不再讀寫或合併；舊檔留在原處隨世界成套備份。帳號資料原本就以登入名存在 Global ModData，不重建、改名或搬移。
-- 每日記錄在該日第一次寫入時驗證歷史。追加以實際位元組位置核對完整行，只重送未確認的尾段；半行或不相符停寫，其他日期獨立。緩衝上限 2,000 筆，未寫出的事件不跨程序保留，不能用作發獎帳本。
-- `marks.json` 和兩個 `horde-seq-*.txt` 也是可變檔，首次使用時驗證、轉存並記收據。標記無法確認時只維護記憶體；序號任一槽讀取失敗時不分配新序號。輪替覆寫中斷留下的空槽仍由另一槽復原。
+- 私有目錄：`<cachedir>/mod_storage/minidoracatquestfor42/MinidoracatQuest/<serverKey>/`（`getModStorage()`，`versionMin=42.23.0`）；42.22.2 以前的舊根 `<cachedir>/Lua/MinidoracatQuest/<serverKey>/` 只讀不寫。`serverKey`：專服用 `getServerName()`，單人用 `sp_<getWorld():getWorld()>`，`[%w_-]` 以外換成 `_`，取不到時用 `default`。
+- 兩根怎麼選（issue #5，使用者 2026-12-22 選的方案；全程不停用、不要服主動手）：新根有檔就用新根的；新根沒有、也沒有收據才讀舊根。舊根唯讀，留作凍結備份。收據 `<檔名>.migrated.txt` 只表示「這一對看過了」，永遠最後才寫；有收據後舊檔不再參與，新檔不見也不退回。兩根都有檔、沒有收據時（0.10.0 以前的版本已在 42.23 開過服：寫入只到新根、新根有檔後讀取不再退回舊根，42.23.0 `Lua/ModStorage.java:175-185,217-231`；或複製到一半當機），第一次用到時照檔案種類決定：
+  - `events-*.json`（`Store.journal`）：新檔接著寫；只有舊檔時整份原樣複製再接著寫；新檔是空的就刪掉、改用舊檔。讀不成文字、滿 1,000,000 列或超過 2 GiB 時，當天改寫 `events-YYYYMMDD-2.json`（再不行就 `-3`）。升級那天的兩段留在兩根，不合併：沒有程式會讀回事件檔，合併要先刪新檔，不值得。
+  - `config.json`（`Config.syncFile`）：以 `root.config.overrides`（生效中）為準。檔案不能套用，或是用 `history` 倒推得到的舊狀態（`past`；兩根都有檔而且歷史滿 `LIMIT.HISTORY` 筆時，推不到也當成舊的），就不採用，用生效中的設定重寫：新根的舊狀態另存 `config.json.kept.txt`，不能套用的另存 `config.json.bad.txt`。其他內容當成服主手改，照常驗證、套用。
+  - `marks.json`、`horde-seq-*.txt`（`Store.readParsed`）：用新根的，解析不了就另存 `<檔名>.bad.txt` 再讀舊根。
+  - 另存（`Store.setAside`）用位元組複製，大小相符才刪原檔。檔案開得了但讀不懂才算壞（`Store.opens`）；開不了是被別的程式鎖住，先記在記憶體、每分鐘重試，不建新檔去遮住舊檔。
+  - harness `t_upgrade` 對每次檔案操作各當機一次；改 `Store` 私有檔、`Config.syncFile`、`EventLog.flush`、`Hordes` 的 marks／seq 後，跑 `lua scripts/smoke_harness.lua upgrade`（全部情境，約半分鐘；整套 harness 只跑其中兩組當機）。
+- `identity.txt` 及其收據是舊版的私有綁定檔。現在不再讀寫；舊檔留在原處隨世界成套備份。帳號資料原本就以登入名存在 Global ModData，不重建、改名或搬移。
+- 每日記錄在該日第一次寫入時讀完整份。追加以實際位元組位置核對完整行，只重送未確認的尾段；檔尾和寫入的對不上時停一分鐘，再從檔尾接著寫（可能有一列重複），其他日期獨立。緩衝上限 2,000 筆，未寫出的事件不跨程序保留，不能用作發獎帳本。
+- `marks.json` 讀不到或寫不進去時留在記憶體、每分鐘重試；`horde-seq-*.txt` 任一槽被鎖住時不分配新序號，槽裡沒有數字就不算它。輪替覆寫中斷留下的空槽仍由另一槽復原。
 - `events-YYYYMMDD.json`：§1 C14。行格式 `{"t":<ms>,"k":"<kind>","u":"<user>",…}`，kind：`quest_done`、`week_done`、`goal_paid`、`streak`、`achv`、`points`、`exchange`、`season`、`admin`、`over`、`revoke`、`hide`、`horde`（屍潮結束：`{ id, state, why, spawned, killed }`，沒有 `u`）。
-- `config.json`：管理員覆寫（和 `root.config.overrides` 同一棵樹，排序、縮排兩格）。開服與每 60 秒（`Config.POLL_MS`，掛在 `Server.onTick`，沒人在線也跑）讀一次；文字變了就解析、驗證，整份可用才套用：每個和目前不同的頂層組 `set`、檔案沒寫的組 `del`，記一筆操作者與摘要都是 `config.json` 的變更紀錄（可以復原），稽核與事件記錄寫 `admin`／`cfg.file`。忽略前導 BOM，只接受物件。驗證不過整份不套用，`Config.file.status` 記下 `why`、`line` 或 `path`，`legacy=true` 表示須核對舊位置。面板套用與復原會同步寫回（`source = "panel"`）；無舊檔、無收據才自動重建缺檔。
+- `config.json`：管理員覆寫（和 `root.config.overrides` 同一棵樹，排序、縮排兩格）。開服與每 60 秒（`Config.POLL_MS`，掛在 `Server.onTick`，沒人在線也跑）讀一次；文字變了就解析、驗證，整份可用才套用：每個和目前不同的頂層組 `set`、檔案沒寫的組 `del`，記一筆操作者與摘要都是 `config.json` 的變更紀錄（可以復原），稽核與事件記錄寫 `admin`／`cfg.file`。忽略前導 BOM，只接受物件。驗證不過整份不套用，`Config.file.status` 記下 `why`、`line` 或 `path`。面板套用與復原會同步寫回（`source = "panel"`）；沒有檔案時用生效中的設定重建。
 - `defaults.json`：每次開服重寫，`Catalog.DEFAULTS` 裡屬於 `Config.SCHEMA` 的組（不含 `season`，含 `hordes`），形狀和 `config.json` 相同。
-- `status.json`：`Config.file.status` 的檔案版：`ok`、`source`（`boot`／`file`／`panel`）、`at`、`time`（UTC）、`rev`，失敗時加 `why`、`line`、`path`。 `legacy=true` 指出應修復的舊設定，`conflict=true` 表示需要停服比對兩處，不能自動判定來源。狀態和預設值都寫入目前引擎的目錄。
+- `status.json`：`Config.file.status` 的檔案版：`ok`、`source`（`boot`／`file`／`panel`）、`at`、`time`（UTC）、`rev`，失敗時加 `why`、`line`、`path`。`kept=true`：旁邊有沒採用的 `config.json.kept.txt` 或 `config.json.bad.txt`，「變更紀錄」頁多一行說明。
 - `horde-seq-1.txt`、`horde-seq-2.txt`：各一行，屍潮 id，`Hordes.plan` 每次排定時覆寫其中一個（id 是偶數寫 1、奇數寫 2），寫完讀回（寫入器會吞掉寫入錯誤）。讀回對不上就不排這一場：id 不發出、`seq` 不動、console 記 `horde not planned, horde id file not written`；自動擲骰不算當天的場數，「開一場」回 `FILE_ERROR`。不然這個 id 在下一次世界存檔前崩潰時，可能再發一次（2026-11-02 審查）。崩潰時 Global ModData 回到上次存檔，`root.hordes.seq` 跟著倒退，事件記錄檔不會；排定時取 `seq` 與兩個檔的最大值 + 1，新的屍潮不會用到記錄檔裡已有的 id（E2E `quest-rs-1101a` 出現兩筆 `ref horde:1`）。輪流寫兩個檔，是因為覆寫會先把檔案清空：清空後還沒寫完就崩潰時，另一個檔還留著前一個 id，下次排定取它 + 1，正好是當機時正在寫、還沒發出去的那個 id（Lua 不能改檔名，做不到先寫暫存檔再換名）。
 - `marks.json`：一行 JSON 陣列，屍潮中死亡的屍體標記（§5.10，計畫 `quest-corpse-highlight-1102`），每個帳號最多一筆 `{ u, key, at, t, state, x, y, z, oid, dt }`：`key`＝`"死亡毫秒-序號"`（也寫在屍體 modData 的 `Contract.MARK_KEY`；不含帳號名，別的客戶端載入那一區後拿得到屍體 modData，匿名的人也一樣），`at`＝死亡時間，`t`＝這個狀態開始的時間；`state`＝`body`（玩家屍體）／`walker`（屍變的殭屍，x／y 是它起身的格子）／`zbody`（那隻殭屍的屍體）；`oid`＝屍體的 ObjectID、`dt`＝屍體死亡時間的字串（伺服器比對用，0.9.3 起；兩者在還沒找到、`walker` 或剛改 `zbody` 時都沒有）。不放 Global ModData：任何登入的客戶端都能向伺服器要一整張 Global ModData 表（`GlobalModDataRequestPacket.java:15` 只要求 `LoginOnServer`，`GlobalModData.java:171-191` 整張送出），標記只給死者本人。陣列而不是以帳號為鍵：JSON 會把全是數字的帳號名解成數字鍵（`Config.lua:184`）。第一次用到時讀檔，每次改變整份重寫；寫不出檔案時 console 記 `corpse marks: marks.json not written`，這次開服照常運作。重寫會先清空檔案，清空後崩潰就丟掉所有標記（24 小時的輔助資料，不另做雙檔）。
 

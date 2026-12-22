@@ -187,7 +187,11 @@ function T.fileWriter(path, append)
         return { writeln = function() end, write = function() end, close = function() end }
     end
     return {
-        writeln = function(_, line) f.lines[#f.lines + 1] = line end,
+        writeln = function(_, line)
+            local cut = f.torn and #f.lines   -- a last line without its end: the text goes on in it
+            f.torn = nil
+            if cut and cut > 0 then f.lines[cut] = f.lines[cut] .. line else f.lines[#f.lines + 1] = line end
+        end,
         write = function(_, text) f.lines[#f.lines + 1] = text end,
         close = function() end,
     }
@@ -225,6 +229,16 @@ function T.fileInput(path)
             pos = math.min(nl + 1, #data + 1)
             return line
         end,
+        transferTo = function(_, out) out.copy(f) end,
+        close = function() end,
+    }
+end
+-- DataOutputStream; the mod only copies into it (transferTo)
+function T.fileOutput(path)
+    if T.failWrites then return nil end
+    T.files[path] = { lines = {} }
+    return {
+        copy = function(f) if not T.silentWrites then T.files[path] = T.deepcopy(f) end end,
         close = function() end,
     }
 end
@@ -240,6 +254,12 @@ T.storage = {
     dataInput = function(_, path) return T.fileInput(selected(path)) end,
     writer = function(_, path) return T.fileWriter(path, false) end,
     appender = function(_, path) return T.fileWriter(path, true) end,
+    dataOutput = function(_, path) return T.fileOutput(path) end,
+    delete = function(_, path)   -- ModStorage.java:157-160: the mod's own root only
+        local had = T.files[path] ~= nil
+        T.files[path] = nil
+        return had
+    end,
 }
 function getModStorage() return T.storage end
 function getMyDocumentFolder() return "cache" end

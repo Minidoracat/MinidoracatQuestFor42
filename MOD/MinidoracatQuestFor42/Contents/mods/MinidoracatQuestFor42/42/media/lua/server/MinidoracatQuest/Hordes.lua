@@ -369,14 +369,14 @@ local function seqFile()
     local best = 0
     for _, f in ipairs(H.SEQ_FILES) do
         local path = MQ.Store.path(f)
-        local lines, legacy = MQ.Store.readPrivate(path, 1, false)
-        if lines == false then return nil end
-        if lines and lines[1] then
-            local id = tonumber(lines[1])
-            if not C.isInt(id) or id < 1 then return nil end
-            best = math.max(best, id)
-        end
-        if legacy and not MQ.Store.adopt(path, lines, false) then return nil end
+        -- a slot without a number in either folder counts for nothing: the other slot and h.seq are there, and a
+        -- repeated id only makes two log refs alike
+        local id, readable = MQ.Store.readParsed(path, function(lines)
+            local n = tonumber(lines[1])
+            return C.isInt(n) and n >= 1 and n
+        end)
+        if not readable then return nil end   -- locked: no horde now, the next try reads again
+        best = math.max(best, id or 0)
     end
     return best
 end
@@ -1297,27 +1297,38 @@ H.MARK_WAIT_MS = 30000    -- the corpse may come this long after the death event
                           -- later, a player's once the fall ends (PlayerOnGroundState.java:28-33), a zombie's likewise
 H.MARKS_FILE = "marks.json"
 
+local function saveMarks()
+    if H.marksUnreadable then return end   -- marks() reads again in a minute and saves what came in between
+    local list = {}   -- an array: JSON gives an all-digit user name back as a number key (Config.lua:184)
+    for u, m in pairs(H.marksT) do
+        m.u = u
+        list[#list + 1] = m
+    end
+    -- encode gives {} for an empty table
+    local ok = MQ.Store.writeLines(MQ.Store.path(H.MARKS_FILE), { #list > 0 and U.encode(list) or "[]" }, false)
+    H.marksSaveAt = not ok and getTimestampMs() + 60000 or nil
+    if not ok then U.log("corpse marks: " .. H.MARKS_FILE .. " not written, trying again in a minute") end
+end
+
 local function marks()
-    if H.marksT == nil then
+    if H.marksT == nil or (H.marksUnreadable and getTimestampMs() >= H.marksRetry) then
+        local live, late = H.marksT or {}, false   -- deaths since the file could not be read
         H.marksT = {}
-        local path = MQ.Store.path(H.MARKS_FILE)
-        local lines, legacy = MQ.Store.readPrivate(path, 1, false)
-        local text = lines and lines[1]
-        local list = text and string.find(text, "^%s*%[") and U.decode(text, 1000000)
-        H.marksUnreadable = lines ~= nil and type(list) ~= "table"
+        local list, readable = MQ.Store.readParsed(MQ.Store.path(H.MARKS_FILE), function(lines)
+            local t = lines[1] and string.find(lines[1], "^%s*%[") and U.decode(lines[1], 1000000)
+            return type(t) == "table" and t
+        end)
+        H.marksUnreadable, H.marksRetry = not readable, getTimestampMs() + 60000
+        if not readable then U.log("corpse marks: " .. H.MARKS_FILE .. " cannot be read, trying again in a minute") end
         for _, m in ipairs(list or {}) do
-            if type(m) ~= "table" or type(m.u) ~= "string" or type(m.key) ~= "string" or not C.isFinite(m.at)
-                or not C.isFinite(m.x) or not C.isFinite(m.y) or not C.isFinite(m.z) or H.marksT[m.u] then
-                H.marksUnreadable = true
-                break
+            if type(m) == "table" and type(m.u) == "string" and type(m.key) == "string" and C.isFinite(m.at)
+                and C.isFinite(m.x) and C.isFinite(m.y) and C.isFinite(m.z) then
+                m.t = C.isFinite(m.t) and m.t or m.at
+                H.marksT[m.u] = m
             end
-            m.t = C.isFinite(m.t) and m.t or m.at
-            H.marksT[m.u] = m
         end
-        if H.marksUnreadable or (legacy and not MQ.Store.adopt(path, lines, false)) then
-            H.marksT, H.marksUnreadable = {}, true
-            U.log("corpse marks: " .. H.MARKS_FILE .. " unreadable, starting empty; file writes disabled")
-        end
+        for u, m in pairs(live) do H.marksT[u], late = m, true end
+        if late then saveMarks() end
     end
     return H.marksT
 end
@@ -1326,15 +1337,8 @@ function H.markOf(user) return marks()[user] end
 
 -- a mark of user changed or went: the file written again, the owner told
 local function changed(user)
-    local list = {}   -- an array: JSON gives an all-digit user name back as a number key (Config.lua:184)
-    for u, m in pairs(marks()) do
-        m.u = u
-        list[#list + 1] = m
-    end
-    -- encode gives {} for an empty table
-    if H.marksUnreadable or not MQ.Store.writeLines(MQ.Store.path(H.MARKS_FILE), { #list > 0 and U.encode(list) or "[]" }, false) then
-        U.log("corpse marks: " .. H.MARKS_FILE .. " not written")
-    end
+    marks()
+    saveMarks()
     -- false, never an empty table: that goes as "no args" and the client gets nil (GameServer.java:3501)
     MQ.Net.toUser(user, "corpseMark", { mark = marks()[user] or false })
 end
@@ -1400,6 +1404,7 @@ end
 -- corpse (reanimateZombieForGrapple) is a walker too until its drop kills the dragging zombie (ZombieOnGroundState.java:85)
 function H.markTick(now)
     local cell, gone = getCell(), {}
+    if H.marksSaveAt and now >= H.marksSaveAt then saveMarks() end
     for user, m in pairs(marks()) do
         if now - m.at >= H.MARK_MS then
             gone[#gone + 1] = user

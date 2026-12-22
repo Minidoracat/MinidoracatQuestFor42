@@ -390,8 +390,9 @@ return function(T)
     T.check(#log.buffer == 0 and #day == 2, "  is read again a second later")
     start({}); paid("late")
     fault = { late = 3 }; T.advance(1000); log.tick(T.now)
+    T.check(#log.buffer == 1, "  also when all it gains is the end of that row")
     fault = {}; T.advance(1000); log.tick(T.now)
-    T.check(#log.buffer == 0 and rows('"late"') == 1, "  also when all it gains is the end of that row")
+    T.check(#log.buffer == 0 and rows('"late"') == 1, "  which is there once")
     start({}); log.batch(function() paid("m1"); paid("m2") end)
     day = T.files[new(ev)].lines
     day[3] = one   -- by someone else

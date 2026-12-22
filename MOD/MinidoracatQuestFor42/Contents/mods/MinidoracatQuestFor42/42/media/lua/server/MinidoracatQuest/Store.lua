@@ -266,42 +266,48 @@ end
 local replacement = string.format("%c", 65533)
 if string.byte(replacement) ~= 65533 then replacement = "\239\191\189" end
 
+-- true | false (the bytes are not this text) | nil (cannot be read now)
 local function checkEncoding(path, lines)
     local ok, input = pcall(openFile, path, "bytes")
-    if not ok or not input then return false end
+    if not ok or not input then return nil end
     local read, same = pcall(function()
         for _, line in ipairs(lines) do
             local raw = input:readLine()
-            if not raw or not Q.Util.matchesBytes(line, raw) then return false end
+            if not raw then return nil end
+            if not Q.Util.matchesBytes(line, raw) then return false end
         end
-        return input:available() == 0
+        return input:available() == 0 or nil
     end)
-    return pcall(closeFile, input) and read and same
+    if not pcall(closeFile, input) or not read then return nil end
+    return same
 end
 
--- nil only for a confirmed absence. Never publish a valid-looking prefix on overflow or a Java I/O error.
+-- lines | nil: only for a confirmed absence | false, damaged: never a valid-looking prefix. damaged is true only when the
+-- file was read and is not text or has over max rows; a lock or a Java I/O error proves nothing about the file.
 function St.readLines(path, max)
     local opened, reader = pcall(openFile, path, "read")
-    if not opened then return false end
+    if not opened then return false, false end
     if not reader then
         local ok, exists = pcall(present, path)
-        if ok and exists == false then return nil end
-        return false
+        if ok and exists == false then return nil, false end
+        return false, false
     end
     local ok, lines, check = pcall(function()
         local out, suspect = {}, false
         while true do
             local valid, line = readResult(reader:readLine())
-            if not valid then return false end
+            if not valid then return false, false end
             if line == nil then return out, suspect end
-            if #out >= max then return false end
+            if #out >= max then return false, true end
             suspect = suspect or string.find(line, replacement, 1, true)
             out[#out + 1] = line
         end
     end)
-    if not pcall(closeFile, reader) or not ok then return false end
-    if check and not checkEncoding(path, lines) then return false end
-    return lines
+    if not pcall(closeFile, reader) or not ok then return false, false end
+    if not lines then return false, check end
+    local same = not check or checkEncoding(path, lines)
+    if not same then return false, same == false end
+    return lines, false
 end
 
 local function current(path)
@@ -380,36 +386,40 @@ local function fileEnd(path) return inspect(path, nil, nil, false) end
 
 function St.hasNew(path) return current(path) == true end
 
--- false while another program holds the file (or there is none); a file that opens but does not read as text is damaged
-function St.opens(path) return fileEnd(path) ~= nil end
-
--- lines | nil (no file) | false (locked, damaged or over max rows), read from the old root, both roots hold it and there
--- is no receipt
+-- lines | nil (no file) | false (cannot be used), read from the old root, both roots hold it and there is no receipt,
+-- damaged (St.readLines)
 function St.readPrivate(path, max)
     local ok, where, new, both = pcall(source, path)
-    if not ok or where == nil then return false end
-    if where == "current" and not new then return nil end
-    local lines = St.readLines(path, max)
-    -- a lock gone by now must not make a good file look damaged
-    if lines == false and St.opens(path) then lines = St.readLines(path, max) end
-    if where == "legacy" and not lines then return false, true end
-    return lines, where == "legacy", both
+    if not ok or where == nil then return false, false, false, false end
+    if where == "current" and not new then return nil, false, false, false end
+    local lines, damaged = St.readLines(path, max)
+    if lines == nil and where == "legacy" then lines = false end
+    return lines, where == "legacy", both, damaged
 end
 
 -- The old file copied when there is no new one (lines: its rows), then the receipt LAST: without it the next start looks
 -- again. Written as 0.11.x checks it (path, how many first rows are hashed, their hash), so a server can go back to it.
 function St.adopt(path, lines, journal)
-    if St.readOnly or (current(path) == false and not St.writeLines(path, lines, false)) then return false end
+    if St.readOnly or (current(path) == false and not (lines and St.writeLines(path, lines, false))) then return false end
     return current(path) == true and St.writeLines(path .. ".migrated.txt",
         { path .. (journal and "\t1\t" .. tostring(Q.Util.hash(lines[1])) or "\t0\t0") }, false)
 end
 
--- An unusable file: a byte copy goes beside the new name, and a new file is then deleted, so that the old one (if any) is
--- read next. False while it is locked or the disk takes nothing; no half copy stays behind then.
-function St.setAside(path)
+-- A one-line file written again. With an old one and no receipt yet, the receipt follows: 0.11.x stops at such a pair.
+function St.rewrite(path, line)
+    if not St.writeLines(path, { line }, false) then return false end
+    local _, _, both = source(path)
+    if both then St.adopt(path, nil, false) end
+    return true
+end
+
+-- A file that is not used (kind ".bad": damaged, ".kept"): a byte copy goes beside the new name, and a new file is then
+-- deleted, so that the old one (if any) is read next. False while it is locked or the disk takes nothing; no half copy
+-- stays behind then.
+function St.setAside(path, kind)
     if St.readOnly then return false end
-    local store, to, n = getModStorage(), path .. ".bad.txt", 1
-    while current(to) do n = n + 1; to = path .. ".bad" .. n .. ".txt" end
+    local store, to, n = getModStorage(), path .. kind .. ".txt", 1
+    while current(to) do n = n + 1; to = path .. "." .. n .. kind .. ".txt" end
     local opened, input = pcall(openFile, path, "bytes")
     if not opened or not input then return false end
     local made, out = pcall(openFile, to, "copy")
@@ -418,9 +428,10 @@ function St.setAside(path)
         pcall(closeFile, out)
     end
     pcall(closeFile, input)
-    local size = fileEnd(path)
+    -- current(to): without a copy the size would be that of a file of the same name in the old root
+    local size = current(to) == true and fileEnd(path)
     if size and size == fileEnd(to) and (current(path) == false or store:delete(path)) then
-        Q.Util.log(path .. ": cut short or not readable, kept as " .. to)
+        Q.Util.log(path .. ": not used, kept as " .. to)
         return true
     end
     store:delete(to)
@@ -430,31 +441,29 @@ end
 -- parse(lines) of a one-line file, nil when neither folder has a usable one; second result false = cannot be read now.
 -- A new file that parse refuses is set aside and the old one is asked.
 function St.readParsed(path, parse)
-    local lines, legacy, both = St.readPrivate(path, 1)
+    local lines, legacy, both, damaged = St.readPrivate(path, 1)
+    if lines == false and not damaged then return nil, false end
     local v = lines and parse(lines)
-    -- an empty file with no old one behind it: a crash emptied it for a rewrite, nothing to keep
-    if not v and lines ~= nil and not legacy and (both or lines == false or #lines > 0) then
-        if not St.setAside(path) then return nil, false end
-        lines, legacy, both = St.readPrivate(path, 1)
-        v = lines and parse(lines)
+    if v then
+        -- only the old file: no receipt before a new one is written whole (St.rewrite), a crash inside that write goes back
+        if both then St.adopt(path, nil, false) end
+        return v, true
     end
-    -- only the old file: no receipt before a new one is written whole, a crash inside that write goes back to the old one
-    if v and both then St.adopt(path, nil, false) end
-    return v or nil, lines ~= false or St.opens(path)
+    -- an empty file with no old one behind it: a crash emptied it for a rewrite, nothing to keep
+    if lines == nil or legacy or not (both or damaged or #lines > 0) then return nil, true end
+    if not St.setAside(path, ".bad") then return nil, false end
+    return St.readParsed(path, parse)
 end
 
--- state | nil, true when the file opens but cannot be used (nil, false: locked, or the disk takes nothing)
+-- state | nil, true when the file cannot be used (nil, false: it cannot be read now, or the disk takes nothing)
 function St.journal(path, max)
-    local lines, legacy, both = St.readPrivate(path, max)
-    -- an empty new file holds nothing to keep, but it hides the old one
+    if fileEnd(path) == false then return nil, true end   -- 2 GiB or more: not read at all
+    local lines, legacy, both, damaged = St.readPrivate(path, max)
+    -- an empty new file holds nothing to keep, but it hides the old one; not deletable: the day goes on in it
     if both and lines and #lines == 0 and not St.readOnly and getModStorage():delete(path) then
-        lines, legacy, both = St.readPrivate(path, max)
+        lines, legacy, both, damaged = St.readPrivate(path, max)
     end
-    if lines == false then
-        local opens = St.opens(path)
-        if not legacy or not opens then return nil, opens end
-    end
-    -- an old day that cannot be used stays whole where it is; the rest of the day starts a new file
+    if lines == false then return nil, damaged end
     local state = { path = path, pos = 0, count = 0, max = max, created = lines and not legacy }
     if not lines or #lines == 0 then return state end
     if (legacy or both) and not St.adopt(path, lines, true) and legacy then return nil, false end
@@ -472,7 +481,8 @@ function St.append(state, lines)
     if not state.pending then
         if state.count + #lines > state.max then state.full = true; return 0 end
         if state.pos == 0 and not state.created then
-            if current(path) ~= false then return nil end
+            local there = current(path)
+            if there ~= false then state.blocked = there; return nil end   -- made by someone else meanwhile
         else
             -- gone, or changed by someone else: blocked, looked at again; nil = it cannot be read now
             local size = current(path) == true and fileEnd(path)
@@ -482,7 +492,8 @@ function St.append(state, lines)
         local ok = writeFile(path, lines, "append", state.separator)
         if not ok and state.pos == 0 and current(path) == false then state.pending = nil; return 0 end
     end
-    if current(path) ~= true then return nil end
+    local there = current(path)
+    if there ~= true then state.blocked = there == false; return nil end   -- moved away before it was read back
     local size, n = inspect(path, state.pos, state.pending, state.separator)
     if size == nil then return nil end
     if size == false then state.blocked = true; return nil end

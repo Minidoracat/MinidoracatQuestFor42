@@ -605,6 +605,12 @@ local function writeText(name, text)
     return text ~= nil and Q.Store.writeLines(Q.Store.path(name), { text }, false)
 end
 
+-- a file the first look did not use (syncFile) is still there: the History tab says where. nil once the owner deletes it
+function Cf.kept()
+    local path = Q.Store.path(Cf.FILE)
+    return Q.Store.hasNew(path .. ".kept.txt") or Q.Store.hasNew(path .. ".bad.txt") or nil
+end
+
 -- st = { ok, source = "boot" | "file" | "panel", changed? (a read), why?, path?, line? }: kept for cfg.get, written to
 -- status.json, and logged unless it is a panel change written fine
 local function setStatus(st)
@@ -614,9 +620,7 @@ local function setStatus(st)
     st.at, st.rev = t, Q.Store.root().config.rev
     st.time = string.format("%d-%s-%s %s:%s:%s UTC", y, pad2(m), pad2(d), pad2(math.floor(s / 3600)),
         pad2(math.floor(s / 60) % 60), pad2(s % 60))
-    -- a file the first look did not use (syncFile) is still there: the History tab says where
-    local path = Q.Store.path(Cf.FILE)
-    st.kept = Q.Store.hasNew(path .. ".kept.txt") or Q.Store.hasNew(path .. ".bad.txt") or nil
+    st.kept = Cf.kept()
     Cf.file.status = st
     if not writeText(Cf.STATUS_FILE, U.encode(st, true)) then U.log("status.json write failed") end
     if st.why == "read" or st.why == "write" then
@@ -660,20 +664,38 @@ local function same(a, b)
     return true
 end
 
--- tree is what the overrides were before one of the changes the history still holds; both: with two files and a full
--- history an earlier state may have dropped out of it, so what is not known to be newer counts as earlier
-local function past(tree, both)
-    local state, h = U.copy(Cf.overrides()), Q.Store.root().history
-    if same(tree, state) then return false end
+local function compact(t)
+    local out = {}
+    for k, v in pairs(t) do
+        if type(v) == "table" then v = compact(v) end
+        if type(v) ~= "table" or not Q.Store.isEmpty(v) then out[k] = v end
+    end
+    return out
+end
+
+-- an overrides tree as a file had it: numbers as they are written, the old hordes keys of a history from before them
+-- moved, and no empty tables (undoing a change can leave one that was not there, or drop one that was)
+local function asFile(tree)
+    local t = compact(tree)
+    Cf.migrate(t)
+    return U.encode(t, true)
+end
+
+-- How a file stands to the settings in effect. nil: use it, it is them or an edit. "past": what they were before one of
+-- the changes the history still holds. "unsure": two files (two) and a full history, so an earlier state may have
+-- dropped out of it; what is not known to be newer counts as earlier.
+local function past(tree, two)
+    local state, h, text = U.copy(Cf.overrides()), Q.Store.root().history, asFile(tree)
+    if text == asFile(state) then return nil end
     for i = #h, 1, -1 do
         for j = h[i].undoable == false and 0 or #(h[i].changes or {}), 1, -1 do   -- horde.now, season.length: not settings
             local c = h[i].changes[j]
             local segs = Cf.parsePath(c.path)
             if c.before == nil then delAt(state, segs) else setAt(state, segs, U.copy(c.before)) end
         end
-        if same(tree, state) then return true end
+        if text == asFile(state) then return "past" end
     end
-    return both and #h >= C.LIMIT.HISTORY
+    return two and #h >= C.LIMIT.HISTORY and "unsure" or nil
 end
 
 -- changes that turn the overrides into tree: set each family that differs, del each family the file leaves out
@@ -826,7 +848,8 @@ local function applyFile(text, source, lines, first)
         Cf.file.last = nil
         return setStatus({ ok = false, source = source, why = "write" })
     end
-    if migrated then mirror(source, false)
+    -- not at the first look: a crash inside the write would lose an edit the world may not have saved yet
+    if migrated and not first then mirror(source, false)
     else setStatus({ ok = true, source = source, changed = #changes }) end
 end
 
@@ -842,9 +865,9 @@ end
 
 function syncFile(source)
     local f, path = Cf.file, Q.Store.path(Cf.FILE)
-    local lines, legacy, both = Q.Store.readPrivate(path, 100000)
+    local lines, legacy, both, damaged = Q.Store.readPrivate(path, 100000)
     local first = legacy or both
-    if lines == false and not (first and Q.Store.opens(path)) then
+    if lines == false and not (first and damaged) then
         f.last = nil
         return setStatus({ ok = false, source = source, why = "read" })
     end
@@ -852,13 +875,13 @@ function syncFile(source)
         -- The first look at files from before the folder moved. The settings in effect are in the world, so a file that
         -- would not apply, or that is one of their earlier states, is not used: it is kept and they are written out.
         -- Anything else is an owner's edit (or the settings themselves) and applies below.
-        local two = both or Q.Store.hasNew(path .. ".bad.txt")   -- a crash after it was set aside
+        local bad = Q.Store.hasNew(path .. ".bad.txt")
         local tree = lines and parse(lines)
-        if not tree or past(tree, two) then
-            local kept = true
-            if not tree then kept = legacy and two or Q.Store.setAside(path)
-            elseif both then kept = Q.Store.writeLines(path .. ".kept.txt", lines, false) end
-            if not kept then
+        -- only the old file, but another beside it: a crash after a new one was set aside. With .kept.txt it was settled.
+        local old = tree and (legacy and Q.Store.hasNew(path .. ".kept.txt") and "past" or past(tree, both or bad))
+        if not tree or old then
+            -- an old file stays where it is; it gets a copy (one) only when it is damaged or may be an edit
+            if (both or old == "unsure" or not (tree or bad)) and not Q.Store.setAside(path, tree and ".kept" or ".bad") then
                 f.last = nil
                 return setStatus({ ok = false, source = source, why = "write" })
             end

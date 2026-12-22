@@ -1449,7 +1449,7 @@ A.pages.history = {
         local dir = tostring(P.dir or "MinidoracatQuest/")
         local current = "Zomboid/" .. MQ.Util.storageRoot() .. dir
         F:text("ion", getText("IGUI_MQ_Admin_FileNote", current), "textMuted")
-        if P.file and P.file.kept then F:text("iom", getText("IGUI_MQ_Admin_FileKept", current), "textMuted", nil, nil) end
+        if P.file and P.file.kept then F:text("iom", getText("IGUI_MQ_Admin_FileKept", current), "textMuted", nil, nil, nil) end
         F:text("ioo", getText("IGUI_MQ_Admin_FileOnly"), "textMuted")
         if type(P.file) == "table" then F:text("ios", A.fileText(P.file), P.file.ok and "textMuted" or "errorText") end
     end,

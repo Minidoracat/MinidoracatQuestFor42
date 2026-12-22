@@ -373,7 +373,7 @@ local function seqFile()
         -- repeated id only makes two log refs alike
         local id, readable = MQ.Store.readParsed(path, function(lines)
             local n = tonumber(lines[1])
-            return C.isInt(n) and n >= 1 and n
+            return C.isInt(n) and n >= 1 and n <= 4294967295 and n   -- H.plan hands out none above that
         end)
         if not readable then return nil end   -- locked: no horde now, the next try reads again
         best = math.max(best, id or 0)
@@ -397,7 +397,7 @@ function H.plan(cfg, startMs, actor, win)
     local spot = cfg.spots[ZombRand(#cfg.spots) + 1]
     local id = math.max(h.seq or 0, last) + 1
     local f = MQ.Store.path(H.SEQ_FILES[id % 2 + 1])
-    if not MQ.Store.writeLines(f, { tostring(id) }, false) then
+    if not MQ.Store.rewrite(f, tostring(id)) then
         U.log("horde not planned, horde id file not written: " .. f)
         return nil, CODE.FILE_ERROR
     end
@@ -1305,14 +1305,14 @@ local function saveMarks()
         list[#list + 1] = m
     end
     -- encode gives {} for an empty table
-    local ok = MQ.Store.writeLines(MQ.Store.path(H.MARKS_FILE), { #list > 0 and U.encode(list) or "[]" }, false)
+    local ok = MQ.Store.rewrite(MQ.Store.path(H.MARKS_FILE), #list > 0 and U.encode(list) or "[]")
     H.marksSaveAt = not ok and getTimestampMs() + 60000 or nil
     if not ok then U.log("corpse marks: " .. H.MARKS_FILE .. " not written, trying again in a minute") end
 end
 
 local function marks()
     if H.marksT == nil or (H.marksUnreadable and getTimestampMs() >= H.marksRetry) then
-        local live, late = H.marksT or {}, false   -- deaths since the file could not be read
+        local live, since = H.marksT, H.marksSince   -- since: whose mark changed or went while the file could not be read
         H.marksT = {}
         local list, readable = MQ.Store.readParsed(MQ.Store.path(H.MARKS_FILE), function(lines)
             local t = lines[1] and string.find(lines[1], "^%s*%[") and U.decode(lines[1], 1000000)
@@ -1327,8 +1327,17 @@ local function marks()
                 H.marksT[m.u] = m
             end
         end
-        for u, m in pairs(live) do H.marksT[u], late = m, true end
-        if late then saveMarks() end
+        H.marksSince = not readable and (since or {}) or nil
+        if since then
+            for u in pairs(since) do H.marksT[u] = live[u] end
+            if readable then
+                if not MQ.Store.isEmpty(since) then saveMarks() end
+                -- who logged in meanwhile was told that there is none
+                for u, m in pairs(H.marksT) do
+                    if not since[u] then MQ.Net.toUser(u, "corpseMark", { mark = m }) end
+                end
+            end
+        end
     end
     return H.marksT
 end
@@ -1337,6 +1346,7 @@ function H.markOf(user) return marks()[user] end
 
 -- a mark of user changed or went: the file written again, the owner told
 local function changed(user)
+    if H.marksSince then H.marksSince[user] = true end
     marks()
     saveMarks()
     -- false, never an empty table: that goes as "no args" and the client gets nil (GameServer.java:3501)

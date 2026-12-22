@@ -501,9 +501,10 @@ end })
 
 -- dir: relative to the server's storage root (single player is sp_<save>)
 S.defineAdmin("cfg.get", { kind = "query", run = function()
-    local root = Q.Store.root()
+    local root, file = Q.Store.root(), Q.Config.file.status
+    if file then file.kept = Q.Config.kept() end
     return true, { overrides = Q.Config.overrides(), rev = root.config.rev, history = Q.Config.historyRows(),
-        file = Q.Config.file.status, dir = Q.Store.path("") }
+        file = file, dir = Q.Store.path("") }
 end })
 
 -- rev (the panel sends it): the settings revision the changes were built on. Another write since (an admin,

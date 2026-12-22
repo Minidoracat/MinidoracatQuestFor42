@@ -2378,7 +2378,7 @@ return function(T)
         T.check(string.find(T.files[path].lines[1], late, 1, true) ~= nil, "a minute later it is written, without another death")
         T.files[path] = { lines = { "not json" } }
         Q = boot({ keepGmd = true, keepFiles = true })
-        T.check(Q.Hordes.markOf("12345") == nil and T.printed("marks.json: cut short or not readable, kept as ")
+        T.check(Q.Hordes.markOf("12345") == nil and T.printed("marks.json: not used, kept as ")
             and T.files[path .. ".bad.txt"].lines[1] == "not json", "a broken file: logged, kept beside, starting empty")
     end)
 

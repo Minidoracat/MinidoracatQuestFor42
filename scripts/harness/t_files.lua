@@ -124,15 +124,19 @@ return function(T)
         Q.EventLog.write("points", "Ada", {})
         T.check(not Q.EventLog.flush() and not T.files[new(ev .. ".migrated.txt")], "a partial or unknown journal is not adopted")
     end
-    for name, f in pairs({ ["not text"] = { decode = ev }, ["a read that breaks off"] = { interrupt = ev } }) do
-        fault = f
-        local bad = two:gsub("B", "B\255")
-        Q = boot({ [old(ev)] = file(one, bad) })
-        Q.EventLog.write("points", "Ada", { ref = "on" })
-        T.check(Q.EventLog.flush() and #T.files[new(ev)].lines == 1 and T.files[old(ev)].lines[2] == bad,
-            name .. ": the old day stays as it is, the rest of the day starts a new file")
-    end
-    fault = {}
+    fault = { decode = ev }
+    local notText, second = two:gsub("B", "B\255"), ev:gsub("%.json", "-2.json")
+    Q = boot({ [old(ev)] = file(one, notText) })
+    Q.EventLog.write("points", "Ada", { ref = "on" })
+    T.check(not Q.EventLog.flush() and Q.EventLog.flush() and not T.files[new(ev)] and #T.files[new(second)].lines == 1
+        and T.files[old(ev)].lines[2] == notText,
+        "not text: the old day stays as it is, the rest of the day starts a new file")
+    fault = { interrupt = ev }
+    Q = boot({ [old(ev)] = file(one, two) })
+    Q.EventLog.write("points", "Ada", { ref = "on" })
+    T.check(not Q.EventLog.flush() and not T.files[new(ev)] and not T.files[new(second)], "a read that breaks off: the rows wait")
+    fault = {}; T.advance(60000)
+    T.check(Q.EventLog.flush() and #T.files[new(ev)].lines == 3, "  a minute later the old day is copied, they go after it")
     Q = boot({ [old(cfg)] = file(config) }, function() T.unreadable[old(cfg)] = true end)
     T.check(Q.Config.file.status.why == "read" and not T.files[new(cfg)], "a locked old file is not hidden by a new one")
     T.unreadable = {}; poll()
@@ -180,6 +184,8 @@ return function(T)
     cur, code = plan()
     T.check(not cur and code == "FILE_ERROR" and T.files[new(seq1)].lines[1] == "4294967294"
         and T.files[new(seq2)].lines[1] == "4294967295", "do not wrap the Kahlua rotation index")
+    Q = boot({ [old(seq1)] = file("60"), [new(seq1)] = file("99999999999") })
+    T.check(plan().id == 61, "an id no horde can have had: the file is damaged, the old one counts")
 
     T.section("files: independently retry each day's unconfirmed suffix")
     fault = {}; Q = boot({}); log = Q.EventLog
@@ -218,6 +224,16 @@ return function(T)
     state = Q.Store.journal(dir .. "events-cr.json", 10)
     T.check(state and state.separator == false, "a file cut after CR is not given an extra line break")
     T.files[new(dir .. "events-cr.json")] = nil
+    local dataInput, read = ms.dataInput, 0
+    function ms:dataInput(path)
+        local input = dataInput(self, path)
+        if input then input.available = function() return 2147483647 end end
+        return input
+    end
+    T.unreadable = setmetatable({}, { __index = function() read = read + 1; return nil end })
+    local huge, unusable = Q.Store.journal(nextDay, 1000000)
+    T.check(not huge and unusable == true and read == 1, "a day file of 2 GiB or more: not read, the day goes on in another")
+    T.unreadable, ms.dataInput = {}, dataInput
     Q = boot({ [old(nextDay)] = file(one) })
     log = Q.EventLog
     T.unreadable[old(nextDay)] = true
@@ -226,6 +242,14 @@ return function(T)
     T.unreadable[old(nextDay)] = nil
     T.advance(60000)
     T.check(log.flush() and #T.files[new(nextDay)].lines == 2, "the day recovers after the read error clears")
+    emit("moved"); fault.lostAck = true
+    T.check(not log.flush(), "written, not read back")
+    T.files[new(nextDay)], fault = nil, {}
+    T.check(not log.flush() and #log.buffer == 1, "  and the file is moved away meanwhile")
+    T.advance(60000)
+    T.check(log.flush() and T.files[new(nextDay)].lines[1]:find("moved", 1, true), "  a minute later the row is written again")
+    T.files[new(nextDay)].lines = { one, two }
+    log.journals = {}
     emit("ack-short"); fault.shortAck = true
     T.check(not log.flush(), "an incomplete skip after writing leaves the batch pending")
     fault = {}; T.check(log.flush() and #T.files[new(nextDay)].lines == 3, "readback retries without duplicating the row")

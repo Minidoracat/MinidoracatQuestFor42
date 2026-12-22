@@ -119,6 +119,23 @@ return function(T)
         apply("hordes.presets.p2.hp", { vanilla = 2.5 })
         apply("exchange.perDay", 5)
     end)
+    -- an empty list is a setting: no streak rewards, a preset with nothing but regular zombies
+    local noStreak, plain = file('{ "streak": { "milestones": [] } }'), T.deepcopy(odd2)
+    local p2 = Q.Util.decode(text(odd2), 1000000)
+    p2.hordes.presets.p2.kinds = {}
+    plain = file(Q.Util.encode(p2, true))
+    local off = after(function()
+        MinidoracatQuest.Config.apply({ { op = "del", path = "exchange" } }, "t", "admin")
+        MinidoracatQuest.Config.apply({ { op = "set", path = "streak.milestones", value = {} } }, "t", "admin")
+    end)
+    -- a history row on a key that has moved since (hordes.paid.pts, before 0.8.0)
+    local moved = after(function(add)
+        MinidoracatQuest.Store.root().config.overrides = { hordes = { paid = { pts = 900 } } }
+        add("admin", "t", { { path = "hordes.paid.pts", before = 800, after = 900 } }, true)
+    end)
+    local function streakOff(q) return #q.Config.get().streak.milestones == 0 end
+    local paid800, split = file('{ "hordes": { "paid": { "pts": 800 } } }'), file('{ "hordes": { "split": 1 } }')
+    local typo = file('{ "exchange": { "perDay": 7 }')
 
     local function files(config)
         return { [ev] = file(row1, row2), ["config.json"] = config, ["marks.json"] = file(marksOld),
@@ -161,6 +178,21 @@ return function(T)
         { name = "a season length in the history", world = season, old = OLDER, new = { ["config.json"] = B }, seq = 42, marks = ada, kept = B },
         { name = "an earlier state with an empty group", world = odd, old = OLDER, new = { ["config.json"] = odd1 }, seq = 42, marks = ada, kept = odd1 },
         { name = "an earlier state with a decimal in a preset", world = odd, old = OLDER, new = { ["config.json"] = odd2 }, seq = 42, marks = ada, kept = odd2 },
+        { name = "an earlier state in an old shape", old = OLDER, new = { ["config.json"] = split }, seq = 42, marks = ada, kept = split },
+        { name = "the streak rewards emptied by hand", old = OLDER, new = { ["config.json"] = noStreak }, perDay = 100, seq = 42, marks = ada,
+            check = streakOff },
+        { name = "the streak rewards emptied in the panel, the new config from before that", world = off, old = OLDER,
+            new = { ["config.json"] = file("{}") }, perDay = 100, seq = 42, marks = ada, kept = file("{}"), check = streakOff },
+        { name = "the kinds of a preset emptied by hand", world = odd, old = OLDER, new = { ["config.json"] = plain }, perDay = 100, seq = 42,
+            marks = ada, check = function(q) return Q.Store.isEmpty(q.Config.get().hordes.presets.p2.kinds) end },
+        { name = "a history from before the paid tiers", world = moved, old = OLDER, new = { ["config.json"] = paid800 }, perDay = 100, seq = 42,
+            marks = ada, kept = paid800, check = function(q) return q.Config.get().hordes.paid.tiers[1].pts == 900 end },
+        { name = "only old, with a typo", old = files(typo), seq = 42, marks = both, bad = typo, crash = true },
+        { name = "a new config cut short, a typo in the old one", world = full, old = files(typo), new = { ["config.json"] = torn("{", '  "exch') },
+            seq = 42, marks = both, bad = typo, crash = true },
+        { name = "a new config cut short, the old one edited by hand", world = full, old = files(settings(7)),
+            new = { ["config.json"] = torn("{", '  "exch') }, seq = 42, marks = both, kept = settings(7), crash = true },
+        { name = "only old, its events empty", old = { [ev] = file() }, seq = 1, marks = {}, crash = true },
         { name = "the new config is a list", old = OLDER, new = { ["config.json"] = file("[]") }, seq = 42, marks = ada },
         { name = "the new config has a value out of range", old = OLDER, new = { ["config.json"] = settings(-4) }, seq = 42, marks = ada },
         { name = "new events empty, no old file", new = { [ev] = file() }, seq = 1, marks = {} },
@@ -201,19 +233,27 @@ return function(T)
         -- settings hold and the panel names the line; the marks (24 h at most) are gone.
         local inPlace = kill and how ~= "none" and hit
         local cut = inPlace == new("config.json") and q.Config.file.status.why == "json"
+            and (not before[old("config.json")] or before[new("config.json.migrated.txt")] ~= nil)
         want(flushed and #q.EventLog.buffer == 0, "events not written")
         local perDay = c.perDay or 5
-        local function kept(f)   -- a crash inside the first copy leaves it cut short: the whole one is the second
-            return text(T.files[new("config.json.kept.txt")]) == text(f) or kill and text(T.files[new("config.json.2.kept.txt")]) == text(f)
+        local function kept(f, kind)   -- a crash inside the first copy leaves it cut short: the whole one is the second
+            for _, n in ipairs({ "", ".2", ".3" }) do
+                local copy = T.files[new("config.json" .. n .. (kind or ".kept") .. ".txt")]
+                if copy and not copy.torn and text(copy) == text(f) then return true end
+            end
         end
         if kill and c.edit and kept(c.edit) then perDay = 5 end
+        want(not c.check or c.check(q), "the settings")
+        want(not c.bad or kept(c.bad, ".bad"), "the broken config is not kept whole")
         want(set() == perDay, "perDay " .. tostring(set()))
         want(q.Config.file.status.ok or cut, "config status " .. tostring(q.Config.file.status.why))
         if c.kept then want(kept(c.kept), "the unused config is not kept") end
         want(id and id >= c.seq, "horde id " .. tostring(id))
         -- 0.11.1 stops at two files without one
         for _, p in ipairs({ ev, "config.json", "marks.json", "horde-seq-1.txt", "horde-seq-2.txt" }) do
-            want(not T.files[old(p)] or not T.files[new(p)] or T.files[new(p .. ".migrated.txt")] or cut, "no receipt: " .. p)
+            local r = new(p .. ".migrated.txt")
+            want(not T.files[old(p)] or not T.files[new(p)] or before[r]
+                or T.files[r] and not T.files[r].torn and string.find(text(T.files[r]), "\t%d+\t%d+$"), "no receipt: " .. p)
         end
         for u, k in pairs(c.marks) do
             local m = q.Hordes.markOf(u)
@@ -244,7 +284,7 @@ return function(T)
         if c.crash or every then
             for _, how in ipairs({ "none", "empty", "half" }) do
                 local worst = {}
-                for k = 1, used do
+                for k = 1, used + 1 do   -- the last one: every write is done, only the world goes back
                     local b = run(c, k, how)
                     if #b > 0 then worst[#worst + 1] = "at " .. k .. " " .. tostring(hit) .. ": " .. table.concat(b, "; ") end
                 end
@@ -365,15 +405,37 @@ return function(T)
     local admin = T.player{ name = "admin", admin = true }
     T.check(T.cmd(admin, "admin", { op = "cfg.get" }).file.kept == true, "the panel is told")
     T.files[new("config.json.kept.txt")] = nil
-    T.check(T.cmd(admin, "admin", { op = "cfg.get" }).file.kept == nil, "deleted by the owner: the note goes")
+    T.check(T.cmd(admin, "admin", { op = "cfg.get" }).file.kept == true, "one of them deleted by the owner: the note stays")
+    T.files[new("config.json.2.kept.txt")] = nil
+    T.check(T.cmd(admin, "admin", { op = "cfg.get" }).file.kept == nil, "both deleted: the note goes")
+
+    q = start({ ["config.json"] = typo }, {}, { [new("config.json")] = true })
+    for _ = 1, 3 do minute(q) end
+    T.check(not q.Config.file.status.ok and T.files[new("config.json.bad.txt")] and not T.files[new("config.json.2.bad.txt")],
+        "config.json takes nothing for minutes: the broken old one is copied once")
+
+    -- the new folder's empty day file cannot be deleted: the day goes on in it, with a receipt 0.11.x takes
+    local delete = ms.delete
+    function ms:delete(p) return p ~= new(ev) and delete(self, p) end
+    q = start(OLD, { [ev] = file() })
+    points(q, "in"); q.EventLog.flush()
+    ms.delete = delete
+    T.check(#q.EventLog.buffer == 0 and has(T.files[new(ev)], '"in"')
+        and text(T.files[new(ev .. ".migrated.txt")]) == new(ev) .. "\t1\t" .. tostring(q.Util.hash(T.files[new(ev)].lines[1])),
+        "an empty day file that cannot be deleted: used, and marked as looked at")
 
     -- the old hordes keys: the first look does not write the file again, the next start does
     local shape = '{ "exchange": { "perDay": 7 }, "hordes": { "split": 1 } }'
     q = start({ ["config.json"] = file(shape) }, {})
     T.check(q.Config.get().exchange.perDay == 7 and text(T.files[new("config.json")]) == shape, "an edit in an old shape is copied as it is")
+    local saved = T.deepcopy(T.gmd)
+    T.gmd = T.deepcopy(world)
+    q = boot()
+    T.check(q.Config.get().exchange.perDay == 7 and text(T.files[new("config.json")]) == shape, "  a crash before the world was saved: still as it is")
+    T.gmd = saved
     q = boot()
     T.check(q.Config.get().exchange.perDay == 7 and q.Config.file.status.ok and not has(T.files[new("config.json")], "split"),
-        "  and brought into shape at the next start")
+        "  and brought into shape once the world has it")
 
     -- the copy breaks off: nothing deleted, no half copy, both streams closed (Windows keeps an open file locked)
     q = start(OLD, { ["horde-seq-1.txt"] = file("42"), ["horde-seq-2.txt"] = file("x") })

@@ -227,13 +227,23 @@ return function(T)
     local dataInput, read = ms.dataInput, 0
     function ms:dataInput(path)
         local input = dataInput(self, path)
-        if input then input.available = function() return 2147483647 end end
+        if input and path == nextDay then input.available = function() return 2147483647 end end
         return input
     end
-    T.unreadable = setmetatable({}, { __index = function() read = read + 1; return nil end })
+    T.unreadable = setmetatable({}, { __index = function(_, p) if p == new(nextDay) then read = read + 1 end end })
     local huge, unusable = Q.Store.journal(nextDay, 1000000)
     T.check(not huge and unusable == true and read == 1, "a day file of 2 GiB or more: not read, the day goes on in another")
     T.unreadable, ms.dataInput = {}, dataInput
+    -- the same behind an empty new one
+    Q = boot({ [old(nextDay)] = file(one), [new(nextDay)] = file() })
+    function ms:dataInput(path)
+        local input = dataInput(self, path)
+        if input and not T.files[new(path)] then input.available = function() return 2147483647 end end
+        return input
+    end
+    huge, unusable = Q.Store.journal(nextDay, 1000000)
+    T.check(not huge and unusable == true and not T.files[new(nextDay)], "an old day file of 2 GiB behind an empty new one: not read or copied")
+    ms.dataInput = dataInput
     Q = boot({ [old(nextDay)] = file(one) })
     log = Q.EventLog
     T.unreadable[old(nextDay)] = true
@@ -244,10 +254,18 @@ return function(T)
     T.check(log.flush() and #T.files[new(nextDay)].lines == 2, "the day recovers after the read error clears")
     emit("moved"); fault.lostAck = true
     T.check(not log.flush(), "written, not read back")
+    local away = T.files[new(nextDay)]
     T.files[new(nextDay)], fault = nil, {}
     T.check(not log.flush() and #log.buffer == 1, "  and the file is moved away meanwhile")
+    T.files[new(nextDay)] = away
+    local n = #away.lines
+    T.check(log.flush() and #away.lines == n, "  back within a minute: the row in it is not written twice")
+    emit("moved"); fault.lostAck = true; log.flush()
+    T.files[new(nextDay)], fault = nil, {}
+    T.check(not log.flush() and #log.buffer == 1, "  moved away again, for good")
+    T.advance(60000); log.flush()
     T.advance(60000)
-    T.check(log.flush() and T.files[new(nextDay)].lines[1]:find("moved", 1, true), "  a minute later the row is written again")
+    T.check(log.flush() and T.files[new(nextDay)].lines[1]:find("moved", 1, true), "  the row is written again")
     T.files[new(nextDay)].lines = { one, two }
     log.journals = {}
     emit("ack-short"); fault.shortAck = true

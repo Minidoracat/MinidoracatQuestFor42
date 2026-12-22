@@ -348,6 +348,13 @@ function Cf.parsePath(path)
     return segs
 end
 
+-- the schema node of a path, nil when there is none (any more)
+local function nodeAt(segs)
+    local node = Cf.SCHEMA
+    for _, seg in ipairs(segs) do node = child(node, seg) end
+    return node
+end
+
 -- true | false, why, the key path below change.path where it failed
 function Cf.validate(change)
     if type(change) ~= "table" then return false, "change" end
@@ -356,11 +363,8 @@ function Cf.validate(change)
     end
     local segs = Cf.parsePath(change.path)
     if segs == nil then return false, "path" end
-    local node = Cf.SCHEMA
-    for _, seg in ipairs(segs) do
-        node = child(node, seg)
-        if node == nil then return false, "path" end
-    end
+    local node = nodeAt(segs)
+    if node == nil then return false, "path" end
     if change.op == "del" then
         if change.value ~= nil then return false, "change" end
         return true
@@ -607,8 +611,7 @@ end
 
 -- a file the first look did not use (syncFile) is still there: the History tab says where. nil once the owner deletes it
 function Cf.kept()
-    local path = Q.Store.path(Cf.FILE)
-    return Q.Store.hasNew(path .. ".kept.txt") or Q.Store.hasNew(path .. ".bad.txt") or nil
+    return Q.Store.hasAside(Q.Store.path(Cf.FILE)) or nil
 end
 
 -- st = { ok, source = "boot" | "file" | "panel", changed? (a read), why?, path?, line? }: kept for cfg.get, written to
@@ -664,38 +667,55 @@ local function same(a, b)
     return true
 end
 
-local function compact(t)
+-- t without the empty groups; an empty list (no streak milestones) is a setting and stays
+local function compact(t, node)
     local out = {}
     for k, v in pairs(t) do
-        if type(v) == "table" then v = compact(v) end
-        if type(v) ~= "table" or not Q.Store.isEmpty(v) then out[k] = v end
+        local c = child(node, k)
+        if type(v) == "table" and type(c) == "table" then
+            v = compact(v, c)
+            if Q.Store.isEmpty(v) then v = nil end
+        end
+        out[k] = v
     end
     return out
 end
 
 -- an overrides tree as a file had it: numbers as they are written, the old hordes keys of a history from before them
--- moved, and no empty tables (undoing a change can leave one that was not there, or drop one that was)
+-- moved, and no empty groups (undoing a change can leave one that was not there, or drop one that was). compact comes
+-- last: migrate fills the kinds / points a preset lacks, so without them there it can only be a preset's empty ones.
 local function asFile(tree)
-    local t = compact(tree)
+    local t = U.copy(tree)
     Cf.migrate(t)
-    return U.encode(t, true)
+    return U.encode(compact(t, Cf.SCHEMA), true)
+end
+
+-- Takes changes back out of state; false at a key that has moved since: its old value has no place in today's settings.
+local function takeBack(state, changes)
+    for i = #changes, 1, -1 do
+        local c = changes[i]
+        local segs = Cf.parsePath(c.path)
+        if nodeAt(segs) == nil then return false end
+        if c.before == nil then delAt(state, segs) else setAt(state, segs, U.copy(c.before)) end
+    end
+    return true
 end
 
 -- How a file stands to the settings in effect. nil: use it, it is them or an edit. "past": what they were before one of
--- the changes the history still holds. "unsure": two files (two) and a full history, so an earlier state may have
--- dropped out of it; what is not known to be newer counts as earlier.
-local function past(tree, two)
+-- the changes the history still holds. "unsure": two files (two) and a history that does not go back all the way, so an
+-- earlier state may be missing from it, or settled: this one was not used, and a crash came before the receipt. What is
+-- not known to be newer counts as earlier.
+local function past(tree, two, settled)
     local state, h, text = U.copy(Cf.overrides()), Q.Store.root().history, asFile(tree)
     if text == asFile(state) then return nil end
+    local whole = #h < C.LIMIT.HISTORY
     for i = #h, 1, -1 do
-        for j = h[i].undoable == false and 0 or #(h[i].changes or {}), 1, -1 do   -- horde.now, season.length: not settings
-            local c = h[i].changes[j]
-            local segs = Cf.parsePath(c.path)
-            if c.before == nil then delAt(state, segs) else setAt(state, segs, U.copy(c.before)) end
+        if h[i].undoable ~= false then   -- horde.now, season.length: not settings
+            if not takeBack(state, h[i].changes) then whole = false; break end
+            if text == asFile(state) then return "past" end
         end
-        if text == asFile(state) then return "past" end
     end
-    return two and #h >= C.LIMIT.HISTORY and "unsure" or nil
+    return (settled or two and not whole) and "unsure" or nil
 end
 
 -- changes that turn the overrides into tree: set each family that differs, del each family the file leaves out
@@ -848,8 +868,9 @@ local function applyFile(text, source, lines, first)
         Cf.file.last = nil
         return setStatus({ ok = false, source = source, why = "write" })
     end
-    -- not at the first look: a crash inside the write would lose an edit the world may not have saved yet
-    if migrated and not first then mirror(source, false)
+    -- a crash inside the write loses the file: not at the first look, nor at a start while the world has other settings
+    -- (it was not saved since), an edit would be gone
+    if migrated and not first and (source ~= "boot" or #changes == 0) then mirror(source, false)
     else setStatus({ ok = true, source = source, changed = #changes }) end
 end
 
@@ -875,13 +896,13 @@ function syncFile(source)
         -- The first look at files from before the folder moved. The settings in effect are in the world, so a file that
         -- would not apply, or that is one of their earlier states, is not used: it is kept and they are written out.
         -- Anything else is an owner's edit (or the settings themselves) and applies below.
-        local bad = Q.Store.hasNew(path .. ".bad.txt")
         local tree = lines and parse(lines)
         -- only the old file, but another beside it: a crash after a new one was set aside. With .kept.txt it was settled.
-        local old = tree and (legacy and Q.Store.hasNew(path .. ".kept.txt") and "past" or past(tree, both or bad))
+        local old = tree and past(tree, both or Q.Store.hasNew(path .. ".bad.txt"),
+            legacy and Q.Store.hasNew(path .. ".kept.txt"))
         if not tree or old then
-            -- an old file stays where it is; it gets a copy (one) only when it is damaged or may be an edit
-            if (both or old == "unsure" or not (tree or bad)) and not Q.Store.setAside(path, tree and ".kept" or ".bad") then
+            -- an old file stays where it is; it gets a copy only when it is damaged or may be an edit
+            if (both or old == "unsure" or not tree) and not Q.Store.setAside(path, tree and ".kept" or ".bad") then
                 f.last = nil
                 return setStatus({ ok = false, source = source, why = "write" })
             end

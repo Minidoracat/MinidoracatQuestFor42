@@ -325,19 +325,6 @@ function St.writeLines(path, lines, append)
     return true
 end
 
--- The new root's file is the one in use as soon as it exists; the old root is read only while it does not, and never
--- written. A receipt (<file>.migrated.txt) says the pair was looked at once: from then on the old file stays out of it,
--- even if the new one goes missing. Only inspect our own two physical names: ModStorage.exists and reader both include
--- legacy files.
-local function source(path)
-    local new = current(path)
-    local old = fileExists(getMyDocumentFolder() .. "/Lua/" .. path)
-    local marked = current(path .. ".migrated.txt")
-    if type(new) ~= "boolean" or type(old) ~= "boolean" or type(marked) ~= "boolean" then return nil end
-    if new or marked then return "current", new, old and not marked end
-    return old and "legacy" or "current", false
-end
-
 -- Positions are real byte offsets, not Lua string lengths (UTF-16 in Kahlua). Check only the appended
 -- bytes on subsequent flushes. A complete prefix can be acknowledged; a torn row must not be extended.
 local function tail(input, pos, lines, separator)
@@ -384,6 +371,24 @@ end
 -- size in bytes, true when its last line has no end | nil (it does not open) | false (2 GiB or more)
 local function fileEnd(path) return inspect(path, nil, nil, false) end
 
+-- The new root's file is the one in use as soon as it exists; the old root is read only while it does not, and never
+-- written. A receipt (<file>.migrated.txt) says the pair was looked at once: from then on the old file stays out of it,
+-- even if the new one goes missing. One that a crash or a full disk cut short does not count (0.11.x refuses it): it is
+-- written again. Only inspect our own two physical names: ModStorage.exists and reader both include legacy files.
+local function source(path)
+    local new = current(path)
+    local old = fileExists(getMyDocumentFolder() .. "/Lua/" .. path)
+    local marked = current(path .. ".migrated.txt")
+    if type(new) ~= "boolean" or type(old) ~= "boolean" or type(marked) ~= "boolean" then return nil end
+    if marked then
+        local size, torn = fileEnd(path .. ".migrated.txt")
+        if not size then return nil end
+        marked = size > 0 and not torn
+    end
+    if new or marked then return "current", new, old and not marked end
+    return old and "legacy" or "current", false
+end
+
 function St.hasNew(path) return current(path) == true end
 
 -- lines | nil (no file) | false (cannot be used), read from the old root, both roots hold it and there is no receipt,
@@ -392,6 +397,7 @@ function St.readPrivate(path, max)
     local ok, where, new, both = pcall(source, path)
     if not ok or where == nil then return false, false, false, false end
     if where == "current" and not new then return nil, false, false, false end
+    if fileEnd(path) == false then return false, where == "legacy", both, true end   -- 2 GiB or more: not read at all
     local lines, damaged = St.readLines(path, max)
     if lines == nil and where == "legacy" then lines = false end
     return lines, where == "legacy", both, damaged
@@ -413,13 +419,29 @@ function St.rewrite(path, line)
     return true
 end
 
+local function asideName(path, kind, n) return path .. (n > 1 and "." .. n or "") .. kind .. ".txt" end
+
+-- true while a file setAside kept is there. shortcut: the first 9 names; look further when more were ever seen
+function St.hasAside(path)
+    for n = 1, 9 do
+        if St.hasNew(asideName(path, ".kept", n)) or St.hasNew(asideName(path, ".bad", n)) then return true end
+    end
+    return false
+end
+
 -- A file that is not used (kind ".bad": damaged, ".kept"): a byte copy goes beside the new name, and a new file is then
 -- deleted, so that the old one (if any) is read next. False while it is locked or the disk takes nothing; no half copy
 -- stays behind then.
 function St.setAside(path, kind)
     if St.readOnly then return false end
-    local store, to, n = getModStorage(), path .. kind .. ".txt", 1
-    while current(to) do n = n + 1; to = path .. "." .. n .. kind .. ".txt" end
+    local store, n, stays = getModStorage(), 1, current(path) == false and fileEnd(path)
+    local to = asideName(path, kind, n)
+    while current(to) do
+        -- an old file (it stays where it is) copied before a crash, or while config.json takes nothing: one copy will do
+        if stays and fileEnd(to) == stays then return true end
+        n = n + 1
+        to = asideName(path, kind, n)
+    end
     local opened, input = pcall(openFile, path, "bytes")
     if not opened or not input then return false end
     local made, out = pcall(openFile, to, "copy")
@@ -457,7 +479,6 @@ end
 
 -- state | nil, true when the file cannot be used (nil, false: it cannot be read now, or the disk takes nothing)
 function St.journal(path, max)
-    if fileEnd(path) == false then return nil, true end   -- 2 GiB or more: not read at all
     local lines, legacy, both, damaged = St.readPrivate(path, max)
     -- an empty new file holds nothing to keep, but it hides the old one; not deletable: the day goes on in it
     if both and lines and #lines == 0 and not St.readOnly and getModStorage():delete(path) then
@@ -465,7 +486,10 @@ function St.journal(path, max)
     end
     if lines == false then return nil, damaged end
     local state = { path = path, pos = 0, count = 0, max = max, created = lines and not legacy }
-    if not lines or #lines == 0 then return state end
+    if not lines or #lines == 0 then
+        state.bare = legacy or both   -- an old file: the receipt follows the first row (St.append)
+        return state
+    end
     if (legacy or both) and not St.adopt(path, lines, true) and legacy then return nil, false end
     state.count = #lines
     state.pos, state.separator = fileEnd(path)
@@ -493,13 +517,24 @@ function St.append(state, lines)
         if not ok and state.pos == 0 and current(path) == false then state.pending = nil; return 0 end
     end
     local there = current(path)
-    if there ~= true then state.blocked = there == false; return nil end   -- moved away before it was read back
+    if there ~= true then
+        -- moved away before it was read back: it may come back with the rows in it, so they wait a minute for it
+        local now = getTimestampMs()
+        if there == false then state.goneAt = state.goneAt or now end
+        state.blocked = there == false and now - state.goneAt >= 60000
+        return nil
+    end
+    state.goneAt = nil
     local size, n = inspect(path, state.pos, state.pending, state.separator)
     if size == nil then return nil end
     if size == false then state.blocked = true; return nil end
     -- A bounded event queue may have evicted some of this batch before readback recovered.
     local evicted = state.evicted or 0
     if size > state.pos then state.separator = false end
+    if state.bare and n > 0 then
+        if state.bare == true then state.bare = state.pending[1] end
+        if St.adopt(path, { state.bare }, true) then state.bare = nil end
+    end
     state.pos, state.count, state.pending, state.created = size, state.count + n, nil, true
     state.evicted = nil
     return math.max(0, n - evicted)

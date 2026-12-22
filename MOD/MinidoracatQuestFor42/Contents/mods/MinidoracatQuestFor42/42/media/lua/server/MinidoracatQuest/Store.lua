@@ -408,8 +408,11 @@ end
 -- The receipt of a file that is there; first: the first row of a day file. Written as 0.11.x checks it (path, how many
 -- first rows are hashed, their hash), so a server can go back to it.
 local function mark(path, first)
-    return current(path) == true and St.writeLines(path .. ".migrated.txt",
-        { path .. (first and "\t1\t" .. tostring(Q.Util.hash(first)) or "\t0\t0") }, false)
+    local receipt = path .. ".migrated.txt"
+    if current(path) ~= true or not St.writeLines(receipt,
+        { path .. (first and "\t1\t" .. tostring(Q.Util.hash(first)) or "\t0\t0") }, false) then return false end
+    local size, torn = fileEnd(receipt)   -- the text may be there without its line end, and St.source takes no such one
+    return size and not torn or false
 end
 
 -- The old file copied when there is no new one (lines: its rows), then the receipt LAST: without it the next start looks
@@ -437,12 +440,13 @@ function St.hasAside(path)
     return false
 end
 
--- the same size, and as text (when they are) the same rows
+-- the same size, and the same rows; two that are not text: the size is all there is to go by
 local function alike(a, b)
     local size = fileEnd(a)
     if not size or size ~= fileEnd(b) then return false end
-    local x, y = St.readLines(a, 1000000), St.readLines(b, 1000000)
-    if type(x) ~= "table" or type(y) ~= "table" then return x == y end
+    local x, notText = St.readLines(a, 1000000)
+    local y, neither = St.readLines(b, 1000000)
+    if type(x) ~= "table" or type(y) ~= "table" then return notText and neither end   -- a lock is no answer: one copy more
     return table.concat(x, "\n") == table.concat(y, "\n")
 end
 

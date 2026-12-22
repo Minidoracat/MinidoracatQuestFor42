@@ -255,7 +255,7 @@ return function(T)
             local r, first = T.files[new(p .. ".migrated.txt")], T.files[new(p)] and T.files[new(p)].lines[1]
             local whole = before[new(p .. ".migrated.txt")]
             whole = whole and text(whole) or new(p) .. (p == ev and "\t1\t" .. tostring(q.Util.hash(first or "")) or "\t0\t0")
-            want(not T.files[old(p)] or not first or r and not r.torn and text(r) == whole, "no receipt: " .. p)
+            want(not T.files[old(p)] or not T.files[new(p)] or r and not r.torn and text(r) == whole, "no receipt: " .. p)
         end
         for u, k in pairs(c.marks) do
             local m = q.Hordes.markOf(u)
@@ -398,7 +398,18 @@ return function(T)
         "config is not text: kept beside, the settings in effect stay")
     local m = q.Hordes.markOf("Ada")
     T.check(m and m.key == "a1" and text(T.files[new("marks.json.bad.txt")]) == "[ " .. cutText, "marks are not text: kept beside, the old list is used")
+    -- both reads break off while the old file is compared with a copy of the same size: that does not make them the same
+    local looks = 0
+    function ms:reader(p)
+        local r = T.storage:reader(p)
+        if p == new("config.json") then looks = looks + 1 end
+        if r and (p == new("config.json.kept.txt") or p == new("config.json") and looks == 2) then r.readLine = function() end end
+        return r
+    end
+    q = start({ ["config.json"] = settings(7) }, { ["config.json.kept.txt"] = settings(3) })
     ms.reader = nil
+    T.check(q.Config.get().exchange.perDay == 5 and text(T.files[new("config.json.2.kept.txt")]) == text(settings(7)),
+        "an old config that cannot be compared with the copy beside it: kept as well")
 
     -- a copy kept before stays; the note on the History tab goes with the files
     q = start(OLDER, { ["config.json"] = B, ["config.json.kept.txt"] = settings(8) })
@@ -426,13 +437,13 @@ return function(T)
         and text(T.files[new(ev .. ".migrated.txt")]) == new(ev) .. "\t1\t" .. tostring(q.Util.hash(T.files[new(ev)].lines[1])),
         "an empty day file that cannot be deleted: used, and marked as looked at")
 
-    -- its receipt cannot be written, not after a restart either: it follows once it can, with the first row; a blank one
+    -- its receipt cannot be written (a restart between or not): it follows once it can, with the first row; a blank one
     -- does not count
+    local receipt = new(ev .. ".migrated.txt")
     for _, blank in ipairs({ false, true }) do
-        local receipt = new(ev .. ".migrated.txt")
         q = start({ [ev] = file() }, blank and { [ev .. ".migrated.txt"] = file("") } or {}, { [receipt] = true })
         points(q, "r1"); points(q, "r2"); q.EventLog.flush()
-        q = boot()
+        if blank then q = boot() end
         points(q, "r3"); q.EventLog.flush()
         local rows = T.files[new(ev)].lines
         T.check(#rows == 3 and (not T.files[receipt] or text(T.files[receipt]) == ""), "the receipt of a day file cannot be written: the rows are")
@@ -440,6 +451,23 @@ return function(T)
         points(q, "r4"); q.EventLog.flush()
         T.check(#rows == 4 and text(T.files[receipt]) == new(ev) .. "\t1\t" .. tostring(q.Util.hash(rows[1])), "  it follows once it can")
     end
+    -- the disk takes its text but not the line end
+    local plain = ms.writer
+    function ms:writer(p)
+        local w = plain(self, p)
+        if w and p == receipt then
+            local close = w.close
+            w.close = function(...) T.files[receipt].torn = true; return close(...) end
+        end
+        return w
+    end
+    q = start({ [ev] = file() }, {})
+    points(q, "l1"); q.EventLog.flush()
+    ms.writer = plain
+    T.check(T.files[receipt].torn, "a receipt without its line end")
+    points(q, "l2"); q.EventLog.flush()
+    T.check(not T.files[receipt].torn and text(T.files[receipt]) == new(ev) .. "\t1\t" .. tostring(q.Util.hash(T.files[new(ev)].lines[1])),
+        "  is written again")
     -- the day file goes away between the read back and the receipt, and comes back: no row of it is written over
     q = start({ [ev] = file() }, {})
     points(q, "g1"); points(q, "g2")

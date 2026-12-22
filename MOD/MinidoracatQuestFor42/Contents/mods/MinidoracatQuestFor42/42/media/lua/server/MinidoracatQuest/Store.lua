@@ -353,9 +353,11 @@ local function tail(input, pos, lines, separator)
         local raw = input:readLine()
         local remain = input:available()
         n = n + 1
-        -- a whole row leaves more behind than its text: with bytes still to read, less means the file grew meanwhile
-        if not raw or not remain or (remain > 0 and left - remain <= #raw) then return nil end
-        if not lines[n] or left - remain <= #raw or not Q.Util.matchesBytes(lines[n], raw) then return false, n - 1 end
+        if not raw or not remain then return nil end
+        local cut = left - remain <= #raw   -- no line end: a whole row takes more bytes than its text
+        -- that is the end of the file, and all there was: otherwise the file grew meanwhile
+        if cut and (remain > 0 or left < #raw) then return nil end
+        if cut or not lines[n] or not Q.Util.matchesBytes(lines[n], raw) then return false, n - 1 end
         left = remain
     end
     return size, n

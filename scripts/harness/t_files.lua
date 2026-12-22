@@ -39,6 +39,11 @@ return function(T)
             input.available = function() return available() + more end
             input.readLine = function() more = #fault.grow + 2; return readLine() end
         end
+        if input and fault.late then   -- the end of the last row is not there yet when the read starts
+            local available, readLine, late = input.available, input.readLine, fault.late
+            input.available = function() return available() - late end
+            input.readLine = function() late = 0; return readLine() end
+        end
         return input
     end
     function ms:writer(path)
@@ -379,8 +384,17 @@ return function(T)
     start({}); log.batch(function() paid("m1"); paid("m2") end)
     local day = T.files[new(ev)].lines
     fault = { grow = one }; T.advance(1000); log.tick(T.now)
-    fault = {}; day[3] = one   -- by someone else
-    T.check(#log.buffer == 2, "a file that grows while it is read back: read again")
+    fault = {}
+    T.check(#log.buffer == 2, "a file that grows while it is read back")
+    T.advance(1000); log.tick(T.now)
+    T.check(#log.buffer == 0 and #day == 2, "  is read again a second later")
+    start({}); paid("late")
+    fault = { late = 3 }; T.advance(1000); log.tick(T.now)
+    fault = {}; T.advance(1000); log.tick(T.now)
+    T.check(#log.buffer == 0 and rows('"late"') == 1, "  also when all it gains is the end of that row")
+    start({}); log.batch(function() paid("m1"); paid("m2") end)
+    day = T.files[new(ev)].lines
+    day[3] = one   -- by someone else
     T.advance(1000); log.tick(T.now); paid("m3")
     T.check(#day == 3 and #log.buffer == 1, "a row of someone else before the read back: a minute's wait")
     T.advance(60000); log.tick(T.now)

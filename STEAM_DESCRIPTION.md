@@ -1,7 +1,7 @@
 [b]照常打殭屍、蓋房子、釣魚，就能完成任務賺積分。[/b]
 每天有新任務，還有成就、稱號、賽季排行榜和全服一起打的屍潮。
 
-[img]https://images.steamusercontent.com/ugc/12697310247578647845/7F8AF908BD6A41D52D504CFA2F693A725157E570/[/img]
+[img]https://images.steamusercontent.com/ugc/11989077753267050049/0D38EE9AC277AA1A0326B8427DB27B410AF0455A/[/img]
 [i]砍倒第五隻殭屍，任務當場完成，積分立刻入帳。[/i]
 
 必裝：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library[/url]｜單人、多人都能用｜玩到一半也能加入或移除，進度留在存檔裡，裝回來就恢復
@@ -11,7 +11,7 @@
 每天 3 個個人任務加 1 個全服任務，主題有戰鬥、建造、烹飪、釣魚等 11 種；還沒做完的個人任務，每天可以免費換掉 1 個。按「追蹤」，進度就顯示在畫面左上。
 
 [h3]成就給稱號，朋友都看得到[/h3]
-[img]https://images.steamusercontent.com/ugc/16795132367277484712/7F6189B4C8B98FB7062DAA4B4B5DB5C30E8ACA8E/[/img]
+[img]https://images.steamusercontent.com/ugc/14884102417136918134/BF52C6AD2340E5E1518C8097FCE8F9DB089A1F8E/[/img]
 約 115 項成就，多數分五級，到白金級就給稱號。多人時，稱號顯示在頭上、聊天和排行榜。
 
 [h3]和朋友一起比、一起打[/h3]

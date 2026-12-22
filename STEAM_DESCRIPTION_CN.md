@@ -1,7 +1,7 @@
 [b]照常打丧尸、盖房子、钓鱼，就能完成任务赚积分。[/b]
 每天有新任务，还有成就、称号、赛季排行榜和全服一起打的尸潮。
 
-[img]https://images.steamusercontent.com/ugc/12697310247578647845/7F8AF908BD6A41D52D504CFA2F693A725157E570/[/img]
+[img]https://images.steamusercontent.com/ugc/11989077753267050049/0D38EE9AC277AA1A0326B8427DB27B410AF0455A/[/img]
 [i]砍倒第五只丧尸，任务当场完成，积分立刻到账。[/i]
 
 必装：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library[/url]｜单人、多人都能用｜玩到一半也能加入或移除，进度留在存档里，装回来就恢复
@@ -11,7 +11,7 @@
 每天 3 个个人任务加 1 个全服任务，主题有战斗、建造、烹饪、钓鱼等 11 种；还没做完的个人任务，每天可以免费换掉 1 个。点“追踪”，进度就显示在画面左上角。
 
 [h3]成就给称号，朋友都看得到[/h3]
-[img]https://images.steamusercontent.com/ugc/16795132367277484712/7F6189B4C8B98FB7062DAA4B4B5DB5C30E8ACA8E/[/img]
+[img]https://images.steamusercontent.com/ugc/14884102417136918134/BF52C6AD2340E5E1518C8097FCE8F9DB089A1F8E/[/img]
 约 115 项成就，多数分五级，到白金级就给称号。多人时，称号显示在头顶、聊天和排行榜。
 
 [h3]和朋友一起比、一起打[/h3]

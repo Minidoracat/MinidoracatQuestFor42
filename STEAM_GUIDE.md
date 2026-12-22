@@ -8,8 +8,8 @@
 MOD 本體（Steam Workshop）：
 https://steamcommunity.com/sharedfiles/filedetails/?id=3827762894
 每日與每週任務、成就、賽季排行榜與稱號；可搭配經濟系統把積分換成倖存幣。
-{{img:quest-done-en.gif}}
-[i]砍倒第五隻殭屍，任務當場完成、積分入帳（英文介面錄影）。[/i]
+{{img:quest-done-zh.gif}}
+[i]砍倒第五隻殭屍，任務當場完成、積分入帳。[/i]
 [olist]
 [*] [b]打開視窗[/b]：點家族工具列的獎盃圖示「任務與成就」。
 [*] [b]看今天的任務[/b]：「每日任務」頁有今天的 4 個任務，照常玩就會自動推進；按「追蹤」，進度就顯示在畫面左上。
@@ -277,8 +277,8 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3827762894
 [/list]
 {{img:18-contract-tracker-zh.jpg}}
 === 🧰 成就與稱號
-{{img:one-hit-three-en.gif}}
-[i]一斧下去，每日任務、每週任務和白金 IV 成就同時完成，三則通知接著跳出來（英文介面錄影）。[/i]
+{{img:one-hit-three-zh.gif}}
+[i]一斧下去，每日任務、每週任務和白金 IV 成就同時完成，三則通知接著跳出來。[/i]
 [h3]分類[/h3]
 {{img:03-achievements-zh.jpg}}
 [table]

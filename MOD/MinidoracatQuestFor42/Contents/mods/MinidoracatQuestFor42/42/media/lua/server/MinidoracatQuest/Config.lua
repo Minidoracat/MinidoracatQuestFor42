@@ -711,7 +711,7 @@ local function past(tree, two, settled)
     local whole = #h < C.LIMIT.HISTORY
     for i = #h, 1, -1 do
         if h[i].undoable ~= false then   -- horde.now, season.length: not settings
-            if not takeBack(state, h[i].changes) then whole = false; break end
+            if not takeBack(state, h[i].changes or {}) then whole = false; break end
             if text == asFile(state) then return "past" end
         end
     end
@@ -868,9 +868,9 @@ local function applyFile(text, source, lines, first)
         Cf.file.last = nil
         return setStatus({ ok = false, source = source, why = "write" })
     end
-    -- a crash inside the write loses the file: not at the first look, nor at a start while the world has other settings
-    -- (it was not saved since), an edit would be gone
-    if migrated and not first and (source ~= "boot" or #changes == 0) then mirror(source, false)
+    -- a crash inside the write loses the file, so the new shape is written only at a start whose world was saved with these
+    -- settings: anywhere else the file may be the only place an edit is in
+    if migrated and not first and source == "boot" and #changes == 0 then mirror(source, false)
     else setStatus({ ok = true, source = source, changed = #changes }) end
 end
 

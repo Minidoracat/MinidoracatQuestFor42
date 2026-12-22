@@ -243,6 +243,15 @@ return function(T)
     end
     huge, unusable = Q.Store.journal(nextDay, 1000000)
     T.check(not huge and unusable == true and not T.files[new(nextDay)], "an old day file of 2 GiB behind an empty new one: not read or copied")
+    -- looked at once, the new one gone: the old one is not asked, whatever its size
+    T.files[new(nextDay .. ".migrated.txt")] = file("receipt")
+    huge = Q.Store.journal(nextDay, 1000000)
+    T.check(huge and huge.count == 0, "with a receipt and no new file the size of the old one does not matter")
+    -- its size cannot be told: not read as text either
+    ms.dataInput = function(self, path) return path ~= nextDay and dataInput(self, path) or nil end
+    Q = boot({ [old(nextDay)] = file(one) })
+    huge, unusable = Q.Store.journal(nextDay, 1000000)
+    T.check(not huge and unusable == false and not T.files[new(nextDay)], "a day file whose size cannot be told: tried again later")
     ms.dataInput = dataInput
     Q = boot({ [old(nextDay)] = file(one) })
     log = Q.EventLog
@@ -264,8 +273,8 @@ return function(T)
     T.files[new(nextDay)], fault = nil, {}
     T.check(not log.flush() and #log.buffer == 1, "  moved away again, for good")
     T.advance(60000); log.flush()
-    T.advance(60000)
-    T.check(log.flush() and T.files[new(nextDay)].lines[1]:find("moved", 1, true), "  the row is written again")
+    T.advance(1000)
+    T.check(log.flush() and T.files[new(nextDay)].lines[1]:find("moved", 1, true), "  a minute later the row is written again")
     T.files[new(nextDay)].lines = { one, two }
     log.journals = {}
     emit("ack-short"); fault.shortAck = true

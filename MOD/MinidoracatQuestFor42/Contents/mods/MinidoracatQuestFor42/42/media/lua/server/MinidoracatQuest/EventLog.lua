@@ -78,8 +78,9 @@ function L.flush()
             L.part[day], waiting = (L.part[day] or 1) + 1, 0
         elseif state.blocked then
             -- its end is not what was written here: read again in a minute, then the rows go after what is there (a row may
-            -- stand twice). Not at once: a disk that keeps doing this would be filled with copies.
-            state, waiting = { retryAt = now + 60000 }, 0
+            -- stand twice). Not at once: a disk that keeps doing this would be filled with copies. One that went away was
+            -- waited for already.
+            state, waiting = { retryAt = state.goneAt and now or now + 60000 }, 0
         end
         journals[path] = state
         for i = done + 1, #rows do

@@ -234,11 +234,11 @@ Project Zomboid Build 42 MOD，中文名「任務與成就」。單人與多人�
 | `maxAlive` | 200 | 10～2000 | 場上同時最多幾隻屍潮殭屍，被清掉再補；請設得比沙盒 `ZombiesCountBeforeDelete` 低 |
 | `cap` | 500 | 1～1000000 | 單場積分上限；擊殺積分加起來超過時，照各人擊殺積分的比例分 |
 
-`hordes` 底下打錯的鍵和其他組一樣讓整份不套用；方案超過 8 個、時段的 `preset` 找不到方案、方案名稱空白或重複時也一樣（`status.json` 寫出是哪個欄位）。在檔案裡刪掉方案時，用到它的時段要一起改；管理頁的「刪除方案」會自動把那些時段改成 `default`。`default` 只要寫和預設不同的鍵。其他方案在檔案裡少寫的鍵（`name` 與 `hp` 除外），開服或下一次讀檔時照上表 `default` 的預設補上整份的值，並把補好的完整寫法寫回檔案；`hp` 沒寫就是全部 1 倍。`kinds`、`points`、`hp` 寫了就只有寫到的種類，不和預設合併。最好在管理頁用「複製成新方案」建立方案。
+`hordes` 底下打錯的鍵和其他組一樣讓整份不套用；方案超過 8 個、時段的 `preset` 找不到方案、方案名稱空白或重複時也一樣（`status.json` 寫出是哪個欄位）。在檔案裡刪掉方案時，用到它的時段要一起改；管理頁的「刪除方案」會自動把那些時段改成 `default`。`default` 只要寫和預設不同的鍵。其他方案在檔案裡少寫的鍵（`name` 與 `hp` 除外），開服或下一次讀檔時照上表 `default` 的預設補上整份的值，下次開服時再把補好的完整寫法寫回檔案；`hp` 沒寫就是全部 1 倍。`kinds`、`points`、`hp` 寫了就只有寫到的種類，不和預設合併。最好在管理頁用「複製成新方案」建立方案。
 
-0.2.0 的屍潮設定會在開服或下一次讀檔時自動換成新寫法並重寫檔案：`from`、`to`、`chance` 變成每天都開的一個時段，`count` 的中間值變成一波（`perPlayer` 0，不隨人數增加），`perZombie` 變成每個種類的積分，`split` 拿掉；接著寫在 `hordes` 底下的 `waves`、`kinds`、`points`、`limitMin`、`restSec`、`maxAlive`、`cap` 搬進 `presets.default`，`leadMin`、`waitMin` 填進每個時段（時段缺的 `preset` 填 `default`）。新寫法的鍵已經有值（例如有時段已經寫了自己的 `leadMin`，`hordes` 底下又有一個）、或舊值本來就不合法（例如 `"leadMin": false` 或超出 0～120）時，那個舊鍵不換也不刪：整份不套用、檔案不改寫，`status.json` 寫出是哪個鍵，請手動改好。
+0.2.0 的屍潮設定會在開服或下一次讀檔時自動換成新寫法，下次開服時重寫檔案：`from`、`to`、`chance` 變成每天都開的一個時段，`count` 的中間值變成一波（`perPlayer` 0，不隨人數增加），`perZombie` 變成每個種類的積分，`split` 拿掉；接著寫在 `hordes` 底下的 `waves`、`kinds`、`points`、`limitMin`、`restSec`、`maxAlive`、`cap` 搬進 `presets.default`，`leadMin`、`waitMin` 填進每個時段（時段缺的 `preset` 填 `default`）。新寫法的鍵已經有值（例如有時段已經寫了自己的 `leadMin`，`hordes` 底下又有一個）、或舊值本來就不合法（例如 `"leadMin": false` 或超出 0～120）時，那個舊鍵不換也不刪：整份不套用、檔案不改寫，`status.json` 寫出是哪個鍵，請手動改好。
 
-0.7.0 的 `hordes.paid.pts`、`hordes.paid.preset` 換成了 `tiers`：檔案裡還是舊寫法時，開服自動轉成一級（`name` `normal`、`hp` 1）並改寫檔案。0.7.0 把 `rewardPct` 設成 81～90 的，升版時 `backPct` 自動設成 90 − `rewardPct`。
+0.7.0 的 `hordes.paid.pts`、`hordes.paid.preset` 換成了 `tiers`：檔案裡還是舊寫法時，開服自動轉成一級（`name` `normal`、`hp` 1），下次開服時改寫檔案。0.7.0 把 `rewardPct` 設成 81～90 的，升版時 `backPct` 自動設成 90 − `rewardPct`。
 
 範例：週五、週六 20:00 到隔天 02:00 每小時 50%，用「週末」方案、提前 30 分鐘預告、每波等 90 分鐘；其他天 19:00～23:00 每小時 20%，用「預設」方案；每天最多 2 場。「預設」方案只把跑屍調多一點；「週末」方案兩波、第二波多一倍，跑屍每隻 10 分、耐打 1.5 倍，單場積分上限 800；兩個地點：
 

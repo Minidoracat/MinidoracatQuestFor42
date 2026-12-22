@@ -332,7 +332,7 @@ return function(T, F)
             "old overrides: migrated at boot")
         local mf = fileTree()
         T.check(mf and mf.hordes.paid.pts == nil and mf.hordes.paid.tiers[1].pts == 750, "and config.json written in the new shape")
-        -- (b) an old config.json applies (not refused as a whole) and is rewritten
+        -- (b) an old config.json applies (not refused as a whole) and is rewritten at the next start
         T.files[DIR .. "config.json"] = { lines = { '{ "hordes": { "paid": { "enabled": true, "pts": 1000, "preset": "default", '
             .. '"minPledge": 20 }, "spots": [ { "name": "Lot", "x": 10600, "y": 9800, "z": 0 } ] } }' } }
         T.advance(Cf.POLL_MS)
@@ -340,13 +340,15 @@ return function(T, F)
         pt = Cf.get().hordes.paid
         T.check(Cf.file.status.ok == true and #pt.tiers == 1 and pt.tiers[1].pts == 1000 and pt.minPledge == 20
             and #Cf.get().hordes.spots == 1, "a 0.7.0 config.json with pts / preset applies, migrated, with its other keys")
-        mf = fileTree()
-        T.check(mf and mf.hordes.paid.pts == nil and mf.hordes.paid.preset == nil and mf.hordes.paid.tiers[1].pts == 1000
-            and mf.hordes.paid.minPledge == 20, "config.json rewritten in the new shape")
         local rev = Q.Store.root().config.rev
         T.advance(Cf.POLL_MS)
         T.tick(1)
-        T.check(Q.Store.root().config.rev == rev, "the rewritten file is not applied again")
+        T.check(Q.Store.root().config.rev == rev, "the file is not applied again")
+        Q = boot({ keepGmd = true, keepFiles = true })
+        Cf = Q.Config
+        mf = fileTree()
+        T.check(mf and mf.hordes.paid.pts == nil and mf.hordes.paid.preset == nil and mf.hordes.paid.tiers[1].pts == 1000
+            and mf.hordes.paid.minPledge == 20 and Q.Store.root().config.rev == rev, "config.json rewritten in the new shape")
         -- (c) the production file (paid.enabled only) gets the three default tiers
         T.files[DIR .. "config.json"] = { lines = { '{ "hordes": { "paid": { "enabled": true } } }' } }
         T.advance(Cf.POLL_MS)
@@ -477,7 +479,7 @@ return function(T, F)
         T.check(ok == true, "and the next change from the panel applies")
         local mf = fileTree()
         T.check(mf and mf.hordes.paid.backPct == 0, "config.json written with it")
-        -- (b) a 0.7.0 config.json with rewardPct 90 applies and is rewritten
+        -- (b) a 0.7.0 config.json with rewardPct 90 applies and is rewritten at the next start
         T.files[DIR .. "config.json"] = { lines = { '{ "hordes": { "paid": { "enabled": true, "rewardPct": 90, "pts": 700 }, '
             .. '"spots": [ { "name": "Lot", "x": 10600, "y": 9800, "z": 0 } ] } }' } }
         T.advance(Cf.POLL_MS)
@@ -485,6 +487,7 @@ return function(T, F)
         pt = Cf.get().hordes.paid
         T.check(Cf.file.status.ok == true and pt.rewardPct == 90 and pt.backPct == 0 and pt.tiers[1].pts == 700,
             "a 0.7.0 config.json with rewardPct 90: applies with backPct 0")
+        Q = boot({ keepGmd = true, keepFiles = true })
         mf = fileTree()
         T.check(mf and mf.hordes.paid.backPct == 0 and mf.hordes.paid.pts == nil, "config.json rewritten with backPct 0")
     end)

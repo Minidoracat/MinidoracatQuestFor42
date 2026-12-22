@@ -135,7 +135,7 @@ return function(T)
     end)
     local function streakOff(q) return #q.Config.get().streak.milestones == 0 end
     local paid800, split = file('{ "hordes": { "paid": { "pts": 800 } } }'), file('{ "hordes": { "split": 1 } }')
-    local typo = file('{ "exchange": { "perDay": 7 }')
+    local typo, typo9 = file('{ "exchange": { "perDay": 7 }'), file('{ "exchange": { "perDay": 9 }')
 
     local function files(config)
         return { [ev] = file(row1, row2), ["config.json"] = config, ["marks.json"] = file(marksOld),
@@ -188,6 +188,7 @@ return function(T)
         { name = "a history from before the paid tiers", world = moved, old = OLDER, new = { ["config.json"] = paid800 }, perDay = 100, seq = 42,
             marks = ada, kept = paid800, check = function(q) return q.Config.get().hordes.paid.tiers[1].pts == 900 end },
         { name = "only old, with a typo", old = files(typo), seq = 42, marks = both, bad = typo, crash = true },
+        { name = "typos in both, of one size", old = files(typo), new = { ["config.json"] = typo9 }, seq = 42, marks = both, bad = typo },
         { name = "a new config cut short, a typo in the old one", world = full, old = files(typo), new = { ["config.json"] = torn("{", '  "exch') },
             seq = 42, marks = both, bad = typo, crash = true },
         { name = "a new config cut short, the old one edited by hand", world = full, old = files(settings(7)),
@@ -251,9 +252,10 @@ return function(T)
         want(id and id >= c.seq, "horde id " .. tostring(id))
         -- 0.11.1 stops at two files without one
         for _, p in ipairs({ ev, "config.json", "marks.json", "horde-seq-1.txt", "horde-seq-2.txt" }) do
-            local r = new(p .. ".migrated.txt")
-            want(not T.files[old(p)] or not T.files[new(p)] or before[r]
-                or T.files[r] and not T.files[r].torn and string.find(text(T.files[r]), "\t%d+\t%d+$"), "no receipt: " .. p)
+            local r, first = T.files[new(p .. ".migrated.txt")], T.files[new(p)] and T.files[new(p)].lines[1]
+            local whole = before[new(p .. ".migrated.txt")]
+            whole = whole and text(whole) or new(p) .. (p == ev and "\t1\t" .. tostring(q.Util.hash(first or "")) or "\t0\t0")
+            want(not T.files[old(p)] or not first or r and not r.torn and text(r) == whole, "no receipt: " .. p)
         end
         for u, k in pairs(c.marks) do
             local m = q.Hordes.markOf(u)
@@ -424,14 +426,51 @@ return function(T)
         and text(T.files[new(ev .. ".migrated.txt")]) == new(ev) .. "\t1\t" .. tostring(q.Util.hash(T.files[new(ev)].lines[1])),
         "an empty day file that cannot be deleted: used, and marked as looked at")
 
-    -- the old hordes keys: the first look does not write the file again, the next start does
+    -- its receipt cannot be written, not after a restart either: it follows once it can, with the first row; a blank one
+    -- does not count
+    for _, blank in ipairs({ false, true }) do
+        local receipt = new(ev .. ".migrated.txt")
+        q = start({ [ev] = file() }, blank and { [ev .. ".migrated.txt"] = file("") } or {}, { [receipt] = true })
+        points(q, "r1"); points(q, "r2"); q.EventLog.flush()
+        q = boot()
+        points(q, "r3"); q.EventLog.flush()
+        local rows = T.files[new(ev)].lines
+        T.check(#rows == 3 and (not T.files[receipt] or text(T.files[receipt]) == ""), "the receipt of a day file cannot be written: the rows are")
+        deny = {}
+        points(q, "r4"); q.EventLog.flush()
+        T.check(#rows == 4 and text(T.files[receipt]) == new(ev) .. "\t1\t" .. tostring(q.Util.hash(rows[1])), "  it follows once it can")
+    end
+    -- the day file goes away between the read back and the receipt, and comes back: no row of it is written over
+    q = start({ [ev] = file() }, {})
+    points(q, "g1"); points(q, "g2")
+    local exists, looked = fileExists, 0
+    function fileExists(p)
+        if string.sub(p, -#new(ev)) == new(ev) and not string.find(p, "/Lua/", 1, true) and T.files[new(ev)] then
+            looked = looked + 1
+            if looked == 2 then return false end   -- 1: the read back, 2: the receipt
+        end
+        return exists(p)
+    end
+    q.EventLog.flush()
+    fileExists = exists
+    T.check(looked >= 2 and #T.files[new(ev)].lines == 2 and has(T.files[new(ev)], '"g2"'), "a day file away for a moment is not written over")
+
+    -- the old hordes keys: the file is written again only at a start whose world has its settings
     local shape = '{ "exchange": { "perDay": 7 }, "hordes": { "split": 1 } }'
-    q = start({ ["config.json"] = file(shape) }, {})
-    T.check(q.Config.get().exchange.perDay == 7 and text(T.files[new("config.json")]) == shape, "an edit in an old shape is copied as it is")
+    q = start(OLDER, { ["config.json"] = file(shape) })
+    T.check(q.Config.get().exchange.perDay == 7 and text(T.files[new("config.json")]) == shape, "an edit in an old shape is used as it is")
     local saved = T.deepcopy(T.gmd)
     T.gmd = T.deepcopy(world)
     q = boot()
     T.check(q.Config.get().exchange.perDay == 7 and text(T.files[new("config.json")]) == shape, "  a crash before the world was saved: still as it is")
+    T.gmd = T.deepcopy(world)
+    T.boot = function(o) o.beforeStart = function() T.unreadable = { [new("config.json")] = true } end; return bootReal(o) end
+    q = boot()
+    T.boot = bootReal
+    T.check(q.Config.file.status.why == "read" and q.Config.get().exchange.perDay == 5, "  again, and it cannot be read at the start")
+    T.unreadable = {}
+    minute(q)
+    T.check(q.Config.get().exchange.perDay == 7 and text(T.files[new("config.json")]) == shape, "  read a minute later: used, still as it is")
     T.gmd = saved
     q = boot()
     T.check(q.Config.get().exchange.perDay == 7 and q.Config.file.status.ok and not has(T.files[new("config.json")], "split"),

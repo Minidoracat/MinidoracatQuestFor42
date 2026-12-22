@@ -2744,13 +2744,17 @@ return function(T)
         T.check(Cf.file.status.ok == true and def(Q).waves[1].base == 40 and def(Q).points.runner == 2
             and hh.windows[1].from == "18:00" and hh.windows[1].chance == 40 and hh.windows[1].leadMin == 15
             and hh.spots[1].name == "Lot" and hh.split == nil, "an old config.json applies, migrated")
-        mf = fileTree("config.json")
-        T.check(mf and mf.hordes.count == nil and mf.hordes.from == nil and mf.hordes.windows[1].to == "22:00"
-            and mf.hordes.presets.default.waves[1].base == 40 and mf.hordes.waves == nil, "config.json rewritten in the new shape")
+        T.check(fileTree("config.json").hordes.count ~= nil, "the file stays as it is while the world may not be saved")
         local before = Q.Store.root().config.rev
         T.advance(Cf.POLL_MS)
         T.tick(1)
-        T.check(Q.Store.root().config.rev == before, "the rewritten file is not applied again")
+        T.check(Q.Store.root().config.rev == before, "and is not applied again")
+        Q = boot({ keepGmd = true, keepFiles = true })
+        Cf = Q.Config
+        mf = fileTree("config.json")
+        T.check(mf and mf.hordes.count == nil and mf.hordes.from == nil and mf.hordes.windows[1].to == "22:00"
+            and mf.hordes.presets.default.waves[1].base == 40 and mf.hordes.waves == nil and Q.Store.root().config.rev == before,
+            "config.json rewritten in the new shape at the next start")
 
         -- (c) a bad old value in config.json: the file is refused and kept, the settings stay
         T.files[DIR .. "config.json"] = { lines = { '{ "hordes": { "perZombie": "5", "count": [ 30, 50 ] } }' } }
@@ -2784,16 +2788,18 @@ return function(T)
         local r3 = adm(admin, "cfg.undo", { historyId = hist[#hist].id })
         T.check(r3 and r3.ok and def(Q).cap == 500, "a valid undo still works")
 
-        -- (f) a config.json of the 0.3.0 in development: applies, migrated and rewritten
+        -- (f) a config.json of the 0.3.0 in development: applies, migrated, rewritten at the next start
         T.files[DIR .. "config.json"] = { lines = { '{ "hordes": { "windows": [ { "days": "1234567", "from": "18:00", '
             .. '"to": "22:00", "chance": 40 } ], "waves": [ { "base": 12, "perPlayer": 0 } ], "cap": 90, "leadMin": 7, '
             .. '"waitMin": 20, "spots": [ { "name": "Lot", "x": 10600, "y": 9800, "z": 0 } ] } }' } }
         T.advance(Cf.POLL_MS)
         T.tick(1)
         hh = Cf.get().hordes
-        mf = fileTree("config.json")
         T.check(Cf.file.status.ok == true and def(Q).waves[1].base == 12 and def(Q).cap == 90 and hh.windows[1].leadMin == 7
             and hh.windows[1].waitMin == 20 and hh.windows[1].preset == "default", "a 0.3.0 config.json applies, migrated")
+        Q = boot({ keepGmd = true, keepFiles = true })
+        Cf = Q.Config
+        mf = fileTree("config.json")
         T.check(mf and mf.hordes.cap == nil and mf.hordes.leadMin == nil and mf.hordes.presets.default.cap == 90
             and mf.hordes.windows[1].waitMin == 20, "and is rewritten in the new shape")
 
@@ -2808,9 +2814,11 @@ return function(T)
         put('{ "hordes": { ' .. SPOTS .. ', "presets": { "p2": { "name": "Hard", "cap": 70 } }, "windows": [ { "days": "1234567", '
             .. '"from": "18:00", "to": "22:00", "chance": 40, "preset": "p2", "leadMin": 5, "waitMin": 9 } ] } }')
         local p2 = Cf.get().hordes.presets.p2
-        mf = fileTree("config.json")
         T.check(Cf.file.status.ok == true and p2 and p2.cap == 70 and p2.limitMin == 15 and p2.waves[1].base == 30
             and p2.kinds.runner == 20 and p2.hp == nil, "a partial p2 in config.json: the missing knobs from the defaults (not hp)")
+        Q = boot({ keepGmd = true, keepFiles = true })
+        Cf = Q.Config
+        mf = fileTree("config.json")
         T.check(mf and mf.hordes.presets.p2.limitMin == 15 and mf.hordes.presets.p2.maxAlive == 200 and mf.hordes.presets.p2.cap == 70,
             "and config.json is written back with the whole p2")
         -- a top-level leadMin the old validation refused stays: the file fails on it, nothing is rewritten

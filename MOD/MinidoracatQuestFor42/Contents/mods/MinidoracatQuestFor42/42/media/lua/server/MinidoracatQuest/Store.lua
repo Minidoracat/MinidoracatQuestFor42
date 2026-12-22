@@ -383,7 +383,7 @@ local function source(path)
     if marked then
         local size, torn = fileEnd(path .. ".migrated.txt")
         if not size then return nil end
-        marked = size > 0 and not torn
+        marked = size > 2 and not torn   -- a line end alone is no receipt
     end
     if new or marked then return "current", new, old and not marked end
     return old and "legacy" or "current", false
@@ -397,18 +397,26 @@ function St.readPrivate(path, max)
     local ok, where, new, both = pcall(source, path)
     if not ok or where == nil then return false, false, false, false end
     if where == "current" and not new then return nil, false, false, false end
-    if fileEnd(path) == false then return false, where == "legacy", both, true end   -- 2 GiB or more: not read at all
+    local size = fileEnd(path)
+    -- false: 2 GiB or more, not read at all; nil: it cannot be told now
+    if not size then return false, where == "legacy", both, size == false end
     local lines, damaged = St.readLines(path, max)
     if lines == nil and where == "legacy" then lines = false end
     return lines, where == "legacy", both, damaged
 end
 
+-- The receipt of a file that is there; first: the first row of a day file. Written as 0.11.x checks it (path, how many
+-- first rows are hashed, their hash), so a server can go back to it.
+local function mark(path, first)
+    return current(path) == true and St.writeLines(path .. ".migrated.txt",
+        { path .. (first and "\t1\t" .. tostring(Q.Util.hash(first)) or "\t0\t0") }, false)
+end
+
 -- The old file copied when there is no new one (lines: its rows), then the receipt LAST: without it the next start looks
--- again. Written as 0.11.x checks it (path, how many first rows are hashed, their hash), so a server can go back to it.
+-- again.
 function St.adopt(path, lines, journal)
     if St.readOnly or (current(path) == false and not (lines and St.writeLines(path, lines, false))) then return false end
-    return current(path) == true and St.writeLines(path .. ".migrated.txt",
-        { path .. (journal and "\t1\t" .. tostring(Q.Util.hash(lines[1])) or "\t0\t0") }, false)
+    return mark(path, journal and lines[1])
 end
 
 -- A one-line file written again. With an old one and no receipt yet, the receipt follows: 0.11.x stops at such a pair.
@@ -429,16 +437,25 @@ function St.hasAside(path)
     return false
 end
 
+-- the same size, and as text (when they are) the same rows
+local function alike(a, b)
+    local size = fileEnd(a)
+    if not size or size ~= fileEnd(b) then return false end
+    local x, y = St.readLines(a, 1000000), St.readLines(b, 1000000)
+    if type(x) ~= "table" or type(y) ~= "table" then return x == y end
+    return table.concat(x, "\n") == table.concat(y, "\n")
+end
+
 -- A file that is not used (kind ".bad": damaged, ".kept"): a byte copy goes beside the new name, and a new file is then
 -- deleted, so that the old one (if any) is read next. False while it is locked or the disk takes nothing; no half copy
 -- stays behind then.
 function St.setAside(path, kind)
     if St.readOnly then return false end
-    local store, n, stays = getModStorage(), 1, current(path) == false and fileEnd(path)
+    local store, n, stays = getModStorage(), 1, current(path) == false
     local to = asideName(path, kind, n)
     while current(to) do
         -- an old file (it stays where it is) copied before a crash, or while config.json takes nothing: one copy will do
-        if stays and fileEnd(to) == stays then return true end
+        if stays and alike(path, to) then return true end
         n = n + 1
         to = asideName(path, kind, n)
     end
@@ -490,7 +507,10 @@ function St.journal(path, max)
         state.bare = legacy or both   -- an old file: the receipt follows the first row (St.append)
         return state
     end
-    if (legacy or both) and not St.adopt(path, lines, true) and legacy then return nil, false end
+    if (legacy or both) and not St.adopt(path, lines, true) then
+        if legacy then return nil, false end
+        state.bare = lines[1]
+    end
     state.count = #lines
     state.pos, state.separator = fileEnd(path)
     if not state.pos or state.pos == 0 then return nil, state.pos == false end   -- false: over 2 GiB
@@ -533,7 +553,7 @@ function St.append(state, lines)
     if size > state.pos then state.separator = false end
     if state.bare and n > 0 then
         if state.bare == true then state.bare = state.pending[1] end
-        if St.adopt(path, { state.bare }, true) then state.bare = nil end
+        if mark(path, state.bare) then state.bare = nil end
     end
     state.pos, state.count, state.pending, state.created = size, state.count + n, nil, true
     state.evicted = nil

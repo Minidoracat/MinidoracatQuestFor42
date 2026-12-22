@@ -846,6 +846,7 @@ https://github.com/Minidoracat/MinidoracatQuestFor42#給其他-mod-的-api
 [h3]怎麼變成管理員？[/h3]
 [list]
 [*] 多人：伺服器角色名稱要在沙盒「管理角色」裡（預設 admin）。單人一律是管理員。
+[*] 自己開主持（Host）的房主：遊戲不會自動給管理員角色，所以看不到「管理」頁。在聊天打 /setaccesslevel "自己的名字" admin 就看得到。
 [/list]
 === 💬 回報方式
 [list]

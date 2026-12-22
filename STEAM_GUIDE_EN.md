@@ -846,6 +846,7 @@ https://github.com/Minidoracat/MinidoracatQuestFor42#給其他-mod-的-api
 [h3]How do I become an admin?[/h3]
 [list]
 [*] Multiplayer: your server role name must be in the "Admin roles" sandbox option (admin by default). In single player you are always an admin.
+[*] Hosting from the Host menu: the game does not make you an admin by itself, so the Admin page is missing. Type /setaccesslevel "your name" admin in chat and it appears.
 [/list]
 === 💬 Feedback
 [list]

@@ -1834,7 +1834,7 @@ MQ.Server.define("pledge", { kind = "mutation", spend = true,
 MQ.Sync.provider("hordes", H.stateHordes)
 
 if first then
-    Events.OnTickEvenPaused.Add(function() MinidoracatQuest.Hordes.tick(getTimestampMs()) end)
+    Events.OnTickEvenPaused.Add(function() MQ.EventLog.batch(MQ.Hordes.tick, getTimestampMs()) end)
     Events.OnZombieDead.Add(function(z) MinidoracatQuest.Hordes.onZombieDead(z) end)
     Events.OnZombieCreate.Add(function(z) MinidoracatQuest.Hordes.onZombieCreate(z) end)
     Events.OnCharacterDeath.Add(function(c) MinidoracatQuest.Hordes.onDeath(c) end)

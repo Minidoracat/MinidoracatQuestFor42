@@ -698,9 +698,12 @@ return function(T)
         T.check(e.state == "success" and e.paid.alice == 7 and e.paid.bob == 2 and e.pool == 9 and e.capped == true
             and e.spawned == 6 and e.killed == 6 and e.waves == 1 and e.cleared == 1 and e.auto == false and e.endedAt == T.now,
             "archived in root.hordes.log")
+        Q.EventLog.flush()
         local logged = false
-        for _, b in ipairs(Q.EventLog.buffer) do
-            if string.find(b.line, '"k":"horde"', 1, true) and string.find(b.line, '"state":"success"', 1, true) then logged = true end
+        for path, f in pairs(T.files) do
+            for _, line in ipairs(string.find(path, "/events%-") and f.lines or {}) do
+                if string.find(line, '"k":"horde"', 1, true) and string.find(line, '"state":"success"', 1, true) then logged = true end
+            end
         end
         T.check(logged, "event log kind horde")
         T.check(next(H.live) == nil, "no zombie left in H.live")

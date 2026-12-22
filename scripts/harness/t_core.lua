@@ -353,6 +353,16 @@ return function(T)
     T.check(not Q.Points.pay(acc, "bob", bal + 1, "swap", "d_x") and acc.spent == nil and acc.points.balance == bal,
         "pay over the balance refused, nothing recorded")
     Q.Sync.dirtyMap.bob = nil
+    local function spendLines()   -- in the event file already, no tick ran
+        local n = 0
+        for path, f in pairs(T.files) do
+            if string.find(path, "/events%-%d+%.json$") then
+                for _, line in ipairs(f.lines) do if string.find(line, '"k":"spend"', 1, true) then n = n + 1 end end
+            end
+        end
+        return n
+    end
+    local spent0 = spendLines()
     for i = 1, 12 do Q.Points.pay(acc, "bob", 1, "title", "t" .. i) end
     T.check(#acc.spent == 10 and acc.spent[1].ref == "t12" and acc.spent[1].n == -1 and acc.spent[1].what == "title"
         and acc.spent[1].at == T.now and acc.spent[10].ref == "t3", "spent keeps the newest 10, newest first")
@@ -361,11 +371,8 @@ return function(T)
     T.check(Q.Sync.dirtyMap.bob and Q.Sync.dirtyMap.bob.all, "pay marks a full state")
     T.check(Q.Points.unpay(acc, "bob", 5, "hordeRefund") and acc.points.balance == bal - 7 and acc.spent[1].n == 5
         and acc.spent[1].what == "hordeRefund" and #acc.spent == 10, "unpay gives back and records +n")
-    local spendLines = 0
-    for _, e in ipairs(Q.EventLog.buffer) do
-        if string.find(e.line, '"k":"spend"', 1, true) then spendLines = spendLines + 1 end
-    end
-    T.check(spendLines == 13, "every pay / unpay writes a spend event (" .. spendLines .. ")")
+    local spent = spendLines() - spent0
+    T.check(spent == 13, "every pay / unpay writes a spend event (" .. spent .. ")")
     local today = Q.Store.root().daily[Q.Clock.dayKey(T.now)]
     T.check(today and today.spent and today.spent.title == 12 and today.spent.horde == -5,
         "report: spent by what, a refund taken off horde")

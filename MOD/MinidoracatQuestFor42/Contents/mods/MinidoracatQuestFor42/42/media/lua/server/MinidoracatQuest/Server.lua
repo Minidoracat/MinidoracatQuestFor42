@@ -576,7 +576,7 @@ if first then
     Events.OnInitGlobalModData.Add(function(isNewGame) MinidoracatQuest.Server.onInitGlobalModData(isNewGame) end)
     Events.OnServerStarted.Add(function() MinidoracatQuest.Server.onServerStarted() end)
     Events.OnClientCommand.Add(function(module, command, player, args)
-        MinidoracatQuest.Server.onClientCommand(module, command, player, args)
+        MinidoracatQuest.EventLog.batch(MinidoracatQuest.Server.onClientCommand, module, command, player, args)
     end)
     Events.OnTickEvenPaused.Add(function() MinidoracatQuest.Server.onTick() end)
 end

@@ -1,6 +1,8 @@
 -- MinidoracatQuest/EventLog.lua: private daily event file MinidoracatQuest/<serverKey>/events-YYYYMMDD.json
 -- (docs/ARCHITECTURE.md C14, section 3.5): one JSON object per line {"t":ms,"k":kind,"u":user,...}.
--- Lines are buffered and appended every FLUSH_MS from the server tick, never written inside game event handlers.
+-- Points spent and paid and admin commands (AT_ONCE) are appended when the operation that made them ends (L.batch), the
+-- other kinds every FLUSH_MS from the server tick. Reading back what was appended is the slow part and waits for that
+-- tick too; nothing is appended after rows that were not read back yet.
 -- A failed append keeps the buffer (bounded by MAX_BUFFER, oldest dropped and counted).
 
 if isClient() then return end
@@ -20,8 +22,15 @@ local U = Q.Util
 -- (E2E persist-mp 2026-10-23: with 10 s an event written a few seconds before quit was missing after the restart.)
 L.FLUSH_MS = 1000
 L.MAX_BUFFER = 2000
-L.buffer = L.buffer or {}   -- { day = "YYYYMMDD", line }
+L.buffer = L.buffer or {}   -- { day = "YYYYMMDD", line, pending = its journal once appended but not read back }
 L.dropped = L.dropped or 0
+L.depth, L.due = 0, false   -- operations open (L.batch); an AT_ONCE row waits for the end of the outermost
+
+-- Not at the end of the frame: after a quit the server takes one more batch of client commands, then exits before any
+-- tick (ServerMap.java:438, :544, 42.23.0).
+local AT_ONCE = { spend = true, exchange = true, points = true, quest_done = true, week_done = true, goal_paid = true,
+    streak = true, achv = true, season = true, admin = true, revoke = true, hide = true }
+local save
 
 function L.write(kind, user, fields)
     local t = getTimestampMs()
@@ -45,9 +54,24 @@ function L.write(kind, user, fields)
         L.dropped = L.dropped + 1
     end
     buf[#buf + 1] = { day = string.gsub(Q.Clock.dayKey(t), "%-", ""), line = table.concat(parts) }
+    if not AT_ONCE[kind] then return end
+    if L.depth > 0 then L.due = true else save(true) end
 end
 
-function L.flush()
+-- Runs fn(...), one operation: its rows go to the file in one append when it ends, also when it fails.
+function L.batch(fn, ...)
+    L.depth = L.depth + 1
+    local ok, err = pcall(fn, ...)
+    L.depth = L.depth - 1
+    if L.depth == 0 and L.due then
+        L.due = false
+        save(true)
+    end
+    if not ok then error(err, 0) end
+end
+
+-- late: what is appended now is read back by the next call. Returns true when every row is in the file for certain.
+function save(late)
     local buf = L.buffer
     if #buf == 0 then return true end
     local byDay, order = {}, {}
@@ -71,9 +95,22 @@ function L.flush()
                 state = { retryAt = now + 60000, unusable = unusable }
             end
         end
-        local rows = byDay[day]
-        local done = not state.retryAt and Q.Store.append(state, rows) or 0
-        local waiting = state.pending and (#state.pending - (state.evicted or 0)) or 0
+        local rows, done = byDay[day], 0
+        local function unread() return state.pending and #state.pending - (state.evicted or 0) or 0 end
+        if not state.retryAt and not (late and unread() == #rows) then
+            if state.pending then done = Q.Store.verify(state) or 0 end
+            if not state.pending and not state.blocked and done < #rows then
+                local rest = rows
+                if done > 0 then
+                    rest = {}
+                    for i = done + 1, #rows do rest[#rest + 1] = rows[i] end
+                end
+                -- the receipt of an old file follows its first row at once (Store.verify)
+                if late and not state.bare then Q.Store.send(state, rest)
+                else done = done + (Q.Store.append(state, rest) or 0) end
+            end
+        end
+        local waiting = unread()
         if state.full or state.unusable then
             L.part[day], waiting = (L.part[day] or 1) + 1, 0
         elseif state.blocked then
@@ -88,14 +125,17 @@ function L.flush()
         end
     end
     L.buffer, L.journals = keep, journals
-    if #keep > 0 then
+    if #keep > 0 and not late then
         Q.Audit.throttled("EVENTLOG_WRITE", 600000, "FILE_ERROR", { detail = "events buffered=" .. #keep }, getTimestampMs())
     end
     return #keep == 0
 end
 
+function L.flush() return save(false) end
+
 function L.tick(now)
-    if L.lastFlush ~= nil and now - L.lastFlush < L.FLUSH_MS then return end
+    -- now < lastFlush: the clock was set back
+    if L.lastFlush ~= nil and now >= L.lastFlush and now - L.lastFlush < L.FLUSH_MS then return end
     L.lastFlush = now
     L.flush()
 end

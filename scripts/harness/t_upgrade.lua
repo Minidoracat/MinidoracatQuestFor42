@@ -70,6 +70,7 @@ return function(T)
         return cur and cur.id
     end
     local function points(Q, ref) Q.EventLog.write("points", "Ada", { ref = ref }) end
+    local function waits(Q, ref) Q.EventLog.write("over", "Ada", { ref = ref }) end   -- a kind that waits for the flush
     local function die(Q, name) Q.Hordes.markDeath(name, T.player({ name = name })) end
 
     -- a world whose settings went perDay 2 -> 3 -> 5; A, B and E are config.json after each of them
@@ -470,7 +471,7 @@ return function(T)
         "  is written again")
     -- the day file goes away between the read back and the receipt, and comes back: no row of it is written over
     q = start({ [ev] = file() }, {})
-    points(q, "g1"); points(q, "g2")
+    waits(q, "g1"); waits(q, "g2")
     local exists, looked = fileExists, 0
     function fileExists(p)
         if string.sub(p, -#new(ev)) == new(ev) and not string.find(p, "/Lua/", 1, true) and T.files[new(ev)] then
@@ -527,7 +528,7 @@ return function(T)
 
     -- a day file that appears, or goes, behind the mod's back: noticed, the rows wait and then go on in what is there
     q = start({}, {})
-    points(q, "first"); deny = { [new(ev)] = true }; q.EventLog.flush(); deny = {}
+    waits(q, "first"); deny = { [new(ev)] = true }; q.EventLog.flush(); deny = {}
     T.files[new(ev)] = file(row3)
     q.EventLog.flush(); minute(q)
     T.check(#q.EventLog.buffer == 0 and has(T.files[new(ev)], row3) and has(T.files[new(ev)], '"first"'), "a day file made by someone else: the rows go after what it has")
@@ -535,9 +536,14 @@ return function(T)
     q = start({}, { [ev] = file(row3) })
     points(q, "a"); q.EventLog.flush()
     for _, state in pairs(q.EventLog.journals) do state.max = 3 end
-    for i = 1, 3 do points(q, "f" .. i) end
+    for i = 1, 3 do waits(q, "f" .. i) end
     q.EventLog.flush(); q.EventLog.flush()
     T.check(#q.EventLog.buffer == 0 and #T.files[new(part(2))].lines == 3, "a full day file: the day goes on in a second one")
+    q = start({}, { [ev] = file(row3) })
+    points(q, "a")
+    for _, state in pairs(q.EventLog.journals) do state.max = 2 end
+    points(q, "b"); q.EventLog.flush()
+    T.check(#q.EventLog.buffer == 0 and #T.files[new(ev)].lines == 2 and has(T.files[new(part(2))], '"b"'), "  full with a row not read back yet: that one is not written again")
 
     getModStorage = origStorage
 end

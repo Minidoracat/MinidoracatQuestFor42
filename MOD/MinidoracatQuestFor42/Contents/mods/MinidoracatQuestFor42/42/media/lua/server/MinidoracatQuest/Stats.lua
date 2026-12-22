@@ -12,6 +12,7 @@ require "MinidoracatQuest/Util"
 require "MinidoracatQuest/Store"
 require "MinidoracatQuest/Identity"
 require "MinidoracatQuest/Audit"
+require "MinidoracatQuest/EventLog"
 require "MinidoracatQuest/Config"
 
 local Q = MinidoracatQuest
@@ -102,7 +103,7 @@ function S.add(who, stat, n, ...)
     if not def.account then acc.life[stat] = (acc.life[stat] or 0) + add end
     acc.season[stat] = (acc.season[stat] or 0) + add
     if Q.Report then Q.Report.seen(acc) end
-    notify(acc, user, stat, add, opts)
+    Q.EventLog.batch(notify, acc, user, stat, add, opts)
     return true, add
 end
 
@@ -124,7 +125,7 @@ function S.max(who, stat, value, ...)
     if not def.account and value > (acc.life[stat] or 0) then acc.life[stat] = value; changed = true end
     if value > (acc.season[stat] or 0) then acc.season[stat] = value; changed = true end
     if not changed then return false end
-    notify(acc, user, stat, value > old and value - old or 0, opts)
+    Q.EventLog.batch(notify, acc, user, stat, value > old and value - old or 0, opts)
     return true
 end
 

@@ -442,7 +442,7 @@ MQ.Stats.listen("contracts", Ct.onStat)
 MQ.Sync.provider("contracts", Ct.state)
 
 if first then
-    Events.OnTickEvenPaused.Add(function() MinidoracatQuest.Contracts.tick(getTimestampMs()) end)
+    Events.OnTickEvenPaused.Add(function() MQ.EventLog.batch(MQ.Contracts.tick, getTimestampMs()) end)
 end
 
 return Ct

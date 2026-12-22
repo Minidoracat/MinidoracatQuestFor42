@@ -578,13 +578,13 @@ function T.install()
         { WeaponCategory.IMPROVISED, "zombie.kills.improvised" },
     }
     Events.OnZombieCreate.Add(function(z) Q.Trackers.onZombieCreate(z) end)
-    Events.OnZombieDead.Add(function(z) Q.Trackers.onZombieDead(z) end)
+    Events.OnZombieDead.Add(function(z) Q.EventLog.batch(Q.Trackers.onZombieDead, z) end)
     Events.OnWeaponHitXp.Add(function(o, w, h) Q.Trackers.onWeaponHit(o, w, h) end)
     Events.OnHitZombie.Add(function(z, o, _, w) Q.Trackers.onHitZombie(z, o, w) end)
     Events.AddXP.Add(function(o, perk, n) Q.Trackers.onAddXP(o, perk, n) end)
     Events.LevelPerk.Add(function(o, perk, l, up) Q.Trackers.onLevelPerk(o, perk, l, up) end)
     Events.OnCharacterDeath.Add(function(c) Q.Trackers.onCharacterDeath(c) end)
-    Events.OnTickEvenPaused.Add(function() Q.Trackers.tick() end)
+    Events.OnTickEvenPaused.Add(function() Q.EventLog.batch(Q.Trackers.tick) end)
     T.installActions()
     if #T.missing > 0 then
         print("[MinidoracatQuestFor42] Trackers: missing hooks " .. table.concat(T.missing, ", "))

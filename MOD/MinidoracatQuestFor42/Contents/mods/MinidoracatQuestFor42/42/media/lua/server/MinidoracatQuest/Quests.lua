@@ -843,7 +843,7 @@ MQ.Sync.provider("newbie", Q.stateNewbie)
 MQ.Sync.provider("events", Q.stateEvents)
 
 if first then
-    Events.OnTickEvenPaused.Add(function() MQ.Quests.tick(getTimestampMs()) end)
+    Events.OnTickEvenPaused.Add(function() MQ.EventLog.batch(MQ.Quests.tick, getTimestampMs()) end)
 end
 
 return Q

@@ -7,7 +7,7 @@ return function(T)
     local function old(path) return "Lua/" .. path end
     local function new(path) return root .. path end
     local function selected(path) return T.files[new(path)] and new(path) or old(path) end
-    local fault, ms = {}, {}
+    local fault, ms, opens = {}, {}, 0   -- opens: times an event file was opened for appending
     function ms:exists(path) return T.files[selected(path)] ~= nil end
     function ms:reader(path)
         local reader = T.fileReader(selected(path))
@@ -48,6 +48,7 @@ return function(T)
         return w
     end
     function ms:appender(path)
+        if path:find("events-", 1, true) then opens = opens + 1 end
         if fault.deny == path then return nil end
         local w = T.fileWriter(new(path), true)
         local emit, f = w.writeln, T.files[new(path)]
@@ -84,13 +85,15 @@ return function(T)
     end
     T.section("files: old-only, two restarts, settings and events")
     local config = '{ "exchange": { "perDay": 7 } }'
-    local Q = boot({ [old(id)] = file(a,b), [old(cfg)] = file(config) })
+    local one, two = '{"t":1,"k":"A"}', '{"t":2,"k":"B"}'
+    local Q = boot({})
+    local function dayFile() return dir .. "events-" .. (string.gsub(Q.Clock.dayKey(T.now), "%-", "")) .. ".json" end
+    local ev = dayFile()
+    Q = boot({ [old(id)] = file(a,b), [old(cfg)] = file(config), [old(ev)] = file(one, two) })
     local rev = Q.Store.root().config.rev
     local log = Q.EventLog
+    T.check(#T.files[new(ev)].lines == 3, "the settings event of the start is in the file at once, after A and B")
     log.write("points", "Ada", { ref = "C", n = 1 })
-    local ev = dir .. "events-" .. log.buffer[1].day .. ".json"
-    local one, two = '{"t":1,"k":"A"}', '{"t":2,"k":"B"}'
-    T.files[old(ev)] = file(one, two)
     T.check(log.flush() and #T.files[new(ev)].lines == 4, "same day: A, B, settings event and C")
     for i = 1, 2 do
         Q = boot()
@@ -127,7 +130,7 @@ return function(T)
     fault = { decode = ev }
     local notText, second = two:gsub("B", "B\255"), ev:gsub("%.json", "-2.json")
     Q = boot({ [old(ev)] = file(one, notText) })
-    Q.EventLog.write("points", "Ada", { ref = "on" })
+    Q.EventLog.write("over", "Ada", { ref = "on" })
     T.check(not Q.EventLog.flush() and Q.EventLog.flush() and not T.files[new(ev)] and #T.files[new(second)].lines == 1
         and T.files[old(ev)].lines[2] == notText,
         "not text: the old day stays as it is, the rest of the day starts a new file")
@@ -189,7 +192,7 @@ return function(T)
 
     T.section("files: independently retry each day's unconfirmed suffix")
     fault = {}; Q = boot({}); log = Q.EventLog
-    local function emit(ref) log.write("points", "Ada", { ref = ref }) end
+    local function emit(ref) log.write("over", "Ada", { ref = ref }) end   -- a kind that waits for the tick
     emit("same"); emit("same"); emit("尾"); fault.limit = 1
     T.check(not log.flush() and #log.buffer == 2, "the committed prefix is not retried")
     fault = {}; T.check(log.flush() and #T.files[new(ev)].lines == 3, "two identical events are distinct; CRLF and UTF-8 survive")
@@ -296,15 +299,15 @@ return function(T)
     fault = {}
     local c = "1\tbind\tCyd\t76561198000000160\tNEWGAME\t300"
     local three, newer = '{"t":3,"k":"C"}', '{ "exchange": { "perDay": 9 } }'
-    local evDay = dir .. "events-" .. (string.gsub(Q.Clock.dayKey(T.now), "%-", "")) .. ".json"
+    local evDay = dayFile()
     Q = boot({ [old(id)] = file(a, b), [new(id)] = file(c), [old(evDay)] = file(one, two), [new(evDay)] = file(three),
         [old(cfg)] = file(config), [new(cfg)] = file(newer), [old(marks)] = file("[" .. mark .. "]"),
         [new(marks)] = file("[]"), [old(seq1)] = file("60"), [new(seq2)] = file("61") })
     for i = 1, 2 do
         T.check(Q.Identity.principal(T.player { name = "Ada" }) == "Ada", "two retired identity files do not block login")
+        local had = #T.files[new(evDay)].lines
         Q.EventLog.write("points", "Ada", { ref = "go" .. i })
-        local had, queued = #T.files[new(evDay)].lines, #Q.EventLog.buffer
-        T.check(Q.EventLog.flush() and #T.files[new(evDay)].lines == had + queued and T.files[new(evDay)].lines[1] == three,
+        T.check(Q.EventLog.flush() and #T.files[new(evDay)].lines == had + 1 and T.files[new(evDay)].lines[1] == three,
             "boot " .. i .. ": the day goes on in the new file")
         Q.Hordes.markDeath("Bob", T.player { name = "Bob" })
         T.check(Q.Config.file.status.ok and Q.Config.get().exchange.perDay == 9 and Q.Hordes.markOf("Ada") == nil,
@@ -315,5 +318,124 @@ return function(T)
     T.check(#T.files[old(evDay)].lines == 2 and T.files[old(cfg)].lines[1] == config and T.files[old(marks)].lines[1] == "[" .. mark .. "]"
         and T.files[old(seq1)].lines[1] == "60", "the old folder is as it was")
     T.check(#T.files[new(id)].lines == 1 and #T.files[old(id)].lines == 2, "neither retired journal was rewritten")
+
+    -- issue #6: after a quit the server still takes a batch of client commands, then exits without another tick
+    T.section("files: what an operation wrote is in the file when it ends, a restart right after loses and repeats nothing")
+    local function rows(part)
+        local n = 0
+        for path, f in pairs(T.files) do
+            if path:find(root .. dir .. "events-", 1, true) then
+                for _, line in ipairs(f.lines) do if line:find(part, 1, true) then n = n + 1 end end
+            end
+        end
+        return n
+    end
+    local function paid(ref) log.write("points", "Ada", { ref = ref }) end
+    local function start(files) fault = {}; Q = boot(files); log = Q.EventLog; ev = dayFile(); opens = 0 end
+    -- the process ends here, and the next one writes and reads back once
+    local function restart() start(); paid("next"); return log.flush() end
+    start({})
+    emit("before")
+    T.check(opens == 0 and rows("before") == 0, "a kind that is not points or an admin command waits for the tick")
+    log.batch(function() paid("p1"); paid("p1"); log.write("admin", "Ada", { op = "p2" }) end)
+    local text = table.concat(T.files[new(ev)].lines, "\n")
+    T.check(opens == 1 and #T.files[new(ev)].lines == 4 and text:find("before.*p1.*p1.*p2"), "one operation: one append, with what waited before it")
+    T.check(#log.buffer == 4 and log.buffer[1].pending and log.buffer[4].pending, "  not read back yet")
+    T.check(restart() and rows("before") == 1 and rows("p1") == 2 and rows("p2") == 1 and rows("next") == 1,
+        "  no tick before the restart: all there, none twice")
+    paid("late")
+    T.advance(1000); log.tick(T.now)
+    T.check(opens == 2 and #log.buffer == 0 and rows("late") == 1 and not T.logged("events buffered"),
+        "the tick reads it back, nothing is written again and nobody is told of an error")
+
+    start({}); paid("a"); paid("b")
+    T.check(opens == 2 and #log.buffer == 1 and rows('"a"') == 1 and rows('"b"') == 1, "a second operation in the same second reads the first one back, then writes")
+    fault.limit = 0; paid("c"); fault = {}; paid("d")
+    T.check(rows('"c"') == 1 and rows('"d"') == 1 and T.files[new(ev)].lines[3]:find('"c"', 1, true), "  the first one never reached the file: it goes first, once")
+    paid("e"); fault.blind = true; paid("f")
+    T.check(rows('"e"') == 1 and rows('"f"') == 0 and #log.buffer == 2, "  the first one cannot be read back: nothing goes after it")
+    T.advance(1000); log.tick(T.now)
+    T.check(T.logged("events buffered=2"), "  and the tick tells")
+    fault = {}; T.advance(1000); log.tick(T.now)
+    T.check(rows('"e"') == 1 and rows('"f"') == 1 and #log.buffer == 0, "  readable again: both are there once")
+    fault.torn = true; paid("cut"); fault = {}; paid("after")
+    T.check(rows('"after"') == 0 and #log.buffer == 2, "  a row cut in the middle: nothing is glued to it")
+    T.advance(60000); log.tick(T.now)
+    T.check(rows('"cut"') == 1 and rows('"after"') == 1 and #log.buffer == 0, "  a minute later both rows are whole")
+    log.MAX_BUFFER = 2
+    paid("g"); emit("h"); emit("i")
+    T.check(log.flush() and rows('"g"') == 1 and rows('"h"') == 1 and rows('"i"') == 1, "a written row pushed out of the queue does not stand in for a newer one")
+    log.batch(function() paid("j1"); paid("j2") end); paid("j3")
+    T.check(rows('"j1"') == 1 and rows('"j3"') == 1, "  and does not hold the next operation back")
+
+    start({})
+    local ok, err = pcall(log.batch, function()
+        log.batch(paid, "inner")
+        T.check(opens == 0, "an operation inside another waits for the outer one")
+        error("boom", 0)
+    end)
+    T.check(not ok and err == "boom" and opens == 1 and rows("inner") == 1, "an operation that fails: what it wrote is in the file, the error goes on")
+    log.batch(emit, "quiet")
+    T.check(opens == 1 and rows("quiet") == 0, "  and the next one is on its own: nothing that cannot wait, no write")
+    paid("alone")
+    T.check(opens == 2 and rows("alone") == 1 and rows("quiet") == 1, "a row written outside of any operation does not wait")
+
+    start({}); paid("today")
+    T.advance(86400000)
+    paid("tomorrow")
+    T.check(rows("today") == 1 and rows("tomorrow") == 1 and #log.buffer == 2 and log.flush() and rows("today") == 1 and rows("tomorrow") == 1,
+        "the day changes before the row was read back: it is still known as written")
+    paid("evening"); T.advance(86400000); paid("morning")
+    T.check(restart() and rows("evening") == 1 and rows("morning") == 1, "  and with a restart instead")
+
+    start({ [old(ev)] = file() })
+    paid("first")
+    T.check(rows("first") == 1 and T.files[new(ev .. ".migrated.txt")] ~= nil and #log.buffer == 0, "the receipt of an old day file follows its first row at once")
+    start({ [old(ev)] = file(one, two) }); fault.deny = ev
+    paid("held"); T.check(rows("held") == 0 and #log.buffer == 1, "a file that cannot be written: the row waits")
+    fault = {}; T.advance(1000); log.tick(T.now)
+    T.check(rows("held") == 1 and #log.buffer == 0, "  for the next tick")
+
+    start({}); log.tick(T.now)
+    T.now = T.now - 3600000
+    emit("back"); T.advance(100); log.tick(T.now)
+    T.check(rows("back") == 1, "the clock set back an hour does not stop the tick for an hour")
+
+    T.section("files: real operations write once, before the next tick")
+    start({})
+    local ada, boss = T.player { name = "Ada" }, T.player { name = "Boss", admin = true }
+    T.cmd(ada, "hello"); T.cmd(boss, "hello"); T.tick(12)
+    local function op(name, fn, ...)
+        T.advance(1000); log.tick(T.now)
+        opens = 0
+        local had = rows('"k"')
+        fn()
+        local n = rows('"k"') - had
+        local all = true
+        for _, k in ipairs({ ... }) do all = all and rows('"k":"' .. k .. '"') > 0 end
+        T.check(opens == 1 and n >= select("#", ...) and all, name .. ": " .. n .. " rows, " .. opens .. " append")
+        return n
+    end
+    op("admin command", function() T.cmd(boss, "admin", { op = "season.apply", days = 7 }) end, "season", "admin")
+    op("achievements unlocked by one record", function() Q.Stats.max(ada, "life.days", 60) end, "achv", "points")
+    Q.Store.account("Ada", false).points.balance = 5000
+    op("streak shield bought", function() T.cmd(ada, "buyShield", { pay = Q.Config.get().shop.shield.pts }) end, "spend")
+    local s = Q.Store.root().season
+    T.advance(s.endMs - T.now); T.tick(12)
+    T.check(s.state == "review" and #log.buffer <= 1, "the season is over")
+    T.advance(s.reviewDeadlineMs - T.now - 1100); T.tick(1)
+    s.reviewDeadlineMs = T.now + 1050
+    op("season paid by the tick, nobody asked", function() T.tick(2) end, "season", "points")
+    T.check(s.state == "running", "  paid")
+    for _, name in ipairs({ "Quests", "Exchange", "Seasons", "Contracts", "Hordes" }) do
+        local tick = Q[name].tick
+        Q[name].tick = function() paid(name); paid(name) end
+        opens = 0; T.tick(1)
+        Q[name].tick = tick
+        T.check(opens == 1 and rows('"' .. name .. '"') == 2, "two players paid in one tick of " .. name .. ": one append")
+    end
+    local before = rows('"k"')
+    T.cmd(boss, "admin", { op = "season.apply", days = 14 })   -- the batch of commands after the last tick
+    T.check(rows('"k"') == before + 2 and restart() and rows('"k"') == before + 3, "a command after the last tick is there after the restart, once")
     getModStorage, getMyDocumentFolder, fileExists = origStorage, origCache, origExists
 end

@@ -63,7 +63,7 @@
 | `lua/server/MinidoracatQuest/Identity.lua` | Core | `principal(player)`，辨識主玩家登入名與同一物件改名 |
 | `lua/server/MinidoracatQuest/Clock.lua` | Core | 日界線、週界線、經濟系統 `rewardDay` 探測 |
 | `lua/server/MinidoracatQuest/Audit.lua` | Core | `writeLog` 稽核、拒絕聚合、共用表的稽核環（500 筆） |
-| `lua/server/MinidoracatQuest/EventLog.lua` | Core | 每日事件記錄檔（緩衝、定時寫出） |
+| `lua/server/MinidoracatQuest/EventLog.lua` | Core | 每日事件記錄檔（花積分、發獎、管理指令在操作結束時寫出，其他每秒；§3.5） |
 | `lua/server/MinidoracatQuest/Config.lua` | Core | 有效設定＝Catalog 預設＋管理員覆寫；預覽、套用、復原、歷史 20 筆、`config.json` 同步（§3.5） |
 | `lua/server/MinidoracatQuest/Stats.lua` | Core | `add`／`max`／`seed`、每分鐘上限、三個範圍、監聽者 |
 | `lua/server/MinidoracatQuest/Points.lua` | Core | 發積分、扣積分、退回，三個數字的規則 |
@@ -304,6 +304,10 @@ donate = { enabled = false, target = 10000, min = 10, day = 6, time = "21:00", p
   - harness `t_upgrade` 對每次檔案操作各當機一次；改 `Store` 私有檔、`Config.syncFile`、`EventLog.flush`、`Hordes` 的 marks／seq 後，跑 `lua scripts/smoke_harness.lua upgrade`（全部情境，1 分多鐘；整套 harness 只跑其中幾組當機）。
 - `identity.txt` 及其收據是舊版的私有綁定檔。現在不再讀寫；舊檔留在原處隨世界成套備份。帳號資料原本就以登入名存在 Global ModData，不重建、改名或搬移。
 - 每日記錄在該日第一次寫入時讀完整份。追加以實際位元組位置核對完整行，只重送未確認的尾段；檔尾和寫入的對不上時停一分鐘，再從檔尾接著寫（可能有一列重複），其他日期獨立。寫完還沒核對檔案就不見時，先等一分鐘看它會不會原樣回來，滿一分鐘就立刻重寫。緩衝上限 2,000 筆，未寫出的事件不跨程序保留，不能用作發獎帳本。
+- 每日記錄的寫入時機（issue #6，使用者 2026-12-23 選「操作一結束就寫，每秒再確認一次」）：花積分、發獎、管理指令（`EventLog` 的 `AT_ONCE`：`spend`、`exchange`、`points`、`quest_done`、`week_done`、`goal_paid`、`streak`、`achv`、`season`、`admin`、`revoke`、`hide`）在那次操作結束時整批接寫一次；`over`、`deathWipe`、`horde`、`contract` 等下一個 tick（每秒一次），排在前面的會跟著一起寫出。專服收到關服指令後還會處理一批玩家指令，之後不再有 tick 就結束程序（42.23.0 `ServerMap.java:438,544`），所以不能等到 tick 或幀尾才寫。
+  - 一次操作＝最外層的 `EventLog.batch(fn, …)`：客戶端指令、統計觸發的任務與成就（`Stats` 的 `notify`）、`Trackers`／`Quests`／`Exchange`／`Seasons`／`Contracts`／`Hordes` 的 tick。操作中出錯也照樣寫出，錯誤再往外丟。沒包到的呼叫點不會漏，只是每筆各寫一次。
+  - 寫入（`Store.send`）約 0.2 ms，讀回核對（`Store.verify`）約 5 ms，所以核對留給下一個 tick；上一批沒核對前不接著寫，同一秒的第二次操作先核對再寫。舊檔第一列之後的收據當場補，不延後。
+  - 仍可能少的：寫不進去或讀不到檔案的那段時間（留在緩衝，每秒重試）；當天的檔不能用、換到 `-2` 檔的那一次（等下一次寫入）。
 - `marks.json` 讀不到或寫不進去時留在記憶體、每分鐘重試；讀不到的期間有變動的帳號（`Hordes.marksSince`，含標記不見的）以記憶體為準，其他人的標記讀到後補送給他。
 - `horde-seq-*.txt` 任一槽被鎖住時不分配新序號，槽裡沒有數字就不算它。輪替覆寫中斷留下的空槽仍由另一槽復原。
 - `events-YYYYMMDD.json`：§1 C14。行格式 `{"t":<ms>,"k":"<kind>","u":"<user>",…}`，kind：`quest_done`、`week_done`、`goal_paid`、`streak`、`achv`、`points`、`exchange`、`season`、`admin`、`over`、`revoke`、`hide`、`horde`（屍潮結束：`{ id, state, why, spawned, killed }`，沒有 `u`）。

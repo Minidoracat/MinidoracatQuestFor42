@@ -241,7 +241,7 @@ MQ.Server.defineAdmin("season.confirm", { kind = "mutation",
 MQ.Sync.provider("season", function() return Se.current() end)
 
 if first then
-    Events.OnTickEvenPaused.Add(function() MQ.Seasons.tick(getTimestampMs()) end)
+    Events.OnTickEvenPaused.Add(function() MQ.EventLog.batch(MQ.Seasons.tick, getTimestampMs()) end)
 end
 
 return Se

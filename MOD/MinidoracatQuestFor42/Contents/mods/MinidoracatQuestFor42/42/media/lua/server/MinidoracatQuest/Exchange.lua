@@ -290,7 +290,7 @@ MQ.Sync.provider("exchange", X.stateFor)
 
 if first then
     Events.OnServerStarted.Add(function() MQ.Exchange.init() end)
-    Events.OnTickEvenPaused.Add(function() MQ.Exchange.tick(getTimestampMs()) end)
+    Events.OnTickEvenPaused.Add(function() MQ.EventLog.batch(MQ.Exchange.tick, getTimestampMs()) end)
 end
 
 return X

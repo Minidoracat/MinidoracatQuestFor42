@@ -508,7 +508,7 @@ function St.journal(path, max)
     if lines == false then return nil, damaged end
     local state = { path = path, pos = 0, count = 0, max = max, created = lines and not legacy }
     if not lines or #lines == 0 then
-        state.bare = legacy or both   -- an old file: the receipt follows the first row (St.append)
+        state.bare = legacy or both   -- an old file: the receipt follows the first row (St.verify)
         return state
     end
     if (legacy or both) and not St.adopt(path, lines, true) then
@@ -521,25 +521,29 @@ function St.journal(path, max)
     return state
 end
 
--- Returns the number of confirmed records, nil for an uncertain outcome. Reconcile an unconfirmed
--- write at its original position BEFORE retrying, even if two legitimate consecutive rows are identical.
-function St.append(state, lines)
+-- Appends the rows without reading them back. They are state.pending until St.verify, and nothing else may be appended
+-- before that; state.pending stays nil when nothing was written (state.full, state.blocked, or not possible now).
+function St.send(state, lines)
     local path = state.path
-    if St.readOnly or state.blocked then return nil end
-    if not state.pending then
-        if state.count + #lines > state.max then state.full = true; return 0 end
-        if state.pos == 0 and not state.created then
-            local there = current(path)
-            if there ~= false then state.blocked = there; return nil end   -- made by someone else meanwhile
-        else
-            -- gone, or changed by someone else: blocked, looked at again; nil = it cannot be read now
-            local size = current(path) == true and fileEnd(path)
-            if size ~= state.pos then state.blocked = size ~= nil; return nil end
-        end
-        state.pending = lines
-        local ok = writeFile(path, lines, "append", state.separator)
-        if not ok and state.pos == 0 and current(path) == false then state.pending = nil; return 0 end
+    if St.readOnly or state.blocked then return end
+    if state.count + #lines > state.max then state.full = true; return end
+    if state.pos == 0 and not state.created then
+        local there = current(path)
+        if there ~= false then state.blocked = there; return end   -- made by someone else meanwhile
+    else
+        -- gone, or changed by someone else: blocked, looked at again; nil = it cannot be read now
+        local size = current(path) == true and fileEnd(path)
+        if size ~= state.pos then state.blocked = size ~= nil; return end
     end
+    state.pending = lines
+    local ok = writeFile(path, lines, "append", state.separator)
+    if not ok and state.pos == 0 and current(path) == false then state.pending = nil end
+end
+
+-- Reads state.pending back at its original position, BEFORE any retry, even if two legitimate consecutive rows are
+-- identical. Returns the number of confirmed records, nil for an uncertain outcome (they stay pending, or state.blocked).
+function St.verify(state)
+    local path = state.path
     local there = current(path)
     if there ~= true then
         -- moved away before it was read back: it may come back with the rows in it, so they wait a minute for it
@@ -562,4 +566,9 @@ function St.append(state, lines)
     state.pos, state.count, state.pending, state.created = size, state.count + n, nil, true
     state.evicted = nil
     return math.max(0, n - evicted)
+end
+
+function St.append(state, lines)
+    St.send(state, lines)
+    return state.pending and St.verify(state) or 0
 end

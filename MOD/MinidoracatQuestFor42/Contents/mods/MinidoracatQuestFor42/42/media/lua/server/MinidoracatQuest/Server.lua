@@ -357,7 +357,7 @@ function S.onTick()
     local now = getTimestampMs()
     Q.Identity.tick(now)
     Q.Config.fileTick(now)
-    Q.Sync.tick(now)
+    Q.EventLog.batch(Q.Sync.tick, now)   -- a new day or week it finds first pays
     Q.EventLog.tick(now)
     if S.lastMinute == nil or now - S.lastMinute >= 60000 then
         S.lastMinute = now

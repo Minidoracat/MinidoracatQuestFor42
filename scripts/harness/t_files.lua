@@ -367,6 +367,17 @@ return function(T)
     T.check(log.flush() and rows('"g"') == 1 and rows('"h"') == 1 and rows('"i"') == 1, "a written row pushed out of the queue does not stand in for a newer one")
     log.batch(function() paid("j1"); paid("j2") end); paid("j3")
     T.check(rows('"j1"') == 1 and rows('"j3"') == 1, "  and does not hold the next operation back")
+    paid("k1"); paid("k2"); log.batch(function() paid("k3"); paid("k4") end)
+    T.check(log.flush() and rows('"k1"') == 1 and rows('"k2"') == 1 and rows('"k3"') == 1 and rows('"k4"') == 1,
+        "  also one written right after another was read back")
+
+    start({}); log.batch(function() paid("m1"); paid("m2") end)
+    local day = T.files[new(ev)].lines
+    day[3] = one   -- by someone else
+    T.advance(1000); log.tick(T.now); paid("m3")
+    T.check(#day == 3 and #log.buffer == 1, "a row of someone else before the read back: a minute's wait")
+    T.advance(60000); log.tick(T.now)
+    T.check(log.flush() and #day == 4 and day[3] == one and day[4]:find("m3", 1, true), "  then the new row goes after it, the ones that were there are not written again")
 
     start({})
     local ok, err = pcall(log.batch, function()
@@ -400,6 +411,16 @@ return function(T)
     T.now = T.now - 3600000
     emit("back"); T.advance(100); log.tick(T.now)
     T.check(rows("back") == 1, "the clock set back an hour does not stop the tick for an hour")
+    while Q.Clock.dayKey(T.now - 3600000) ~= Q.Clock.dayKey(T.now) do T.advance(3600000) end
+    start({ [old(dayFile())] = file(one) }); T.unreadable[old(ev)] = true
+    paid("wait"); T.unreadable = {}
+    T.now = T.now - 3600000; log.tick(T.now)
+    T.check(rows("wait") == 1 and #log.buffer == 0, "  nor the retry of a file that could not be read")
+    paid("gone"); T.files[new(ev)] = nil; T.advance(1000); log.tick(T.now)
+    T.now = T.now - 3600000; log.tick(T.now)
+    T.check(rows("gone") == 0, "  nor the minute a file moved away is waited for")
+    for _ = 1, 2 do T.advance(60000); log.tick(T.now) end
+    T.check(rows("gone") == 1 and #log.buffer == 0, "    which starts again")
 
     T.section("files: real operations write once, before the next tick")
     start({})
@@ -408,11 +429,11 @@ return function(T)
     local function op(name, fn, ...)
         T.advance(1000); log.tick(T.now)
         opens = 0
-        local had = rows('"k"')
+        local had, before, all = rows('"k"'), {}, true
+        for _, k in ipairs({ ... }) do before[k] = rows('"k":"' .. k .. '"') end
         fn()
         local n = rows('"k"') - had
-        local all = true
-        for _, k in ipairs({ ... }) do all = all and rows('"k":"' .. k .. '"') > 0 end
+        for k, was in pairs(before) do all = all and rows('"k":"' .. k .. '"') > was end
         T.check(opens == 1 and n >= select("#", ...) and all, name .. ": " .. n .. " rows, " .. opens .. " append")
         return n
     end
@@ -427,13 +448,25 @@ return function(T)
     s.reviewDeadlineMs = T.now + 1050
     op("season paid by the tick, nobody asked", function() T.tick(2) end, "season", "points")
     T.check(s.state == "running", "  paid")
-    for _, name in ipairs({ "Quests", "Exchange", "Seasons", "Contracts", "Hordes" }) do
+    for _, name in ipairs({ "Quests", "Exchange", "Seasons", "Contracts", "Hordes", "Sync", "Trackers" }) do
         local tick = Q[name].tick
         Q[name].tick = function() paid(name); paid(name) end
         opens = 0; T.tick(1)
         Q[name].tick = tick
         T.check(opens == 1 and rows('"' .. name .. '"') == 2, "two players paid in one tick of " .. name .. ": one append")
     end
+    for event, name in pairs({ OnZombieDead = "onZombieDead", AddXP = "onAddXP", LevelPerk = "onLevelPerk" }) do
+        local record = Q.Trackers[name]
+        Q.Trackers[name] = function() paid(event); paid(event) end
+        opens = 0; T.fire(event)
+        Q.Trackers[name] = record
+        T.check(opens == 1 and rows('"' .. event .. '"') == 2, "two records in one " .. event .. ": one append")
+    end
+    local craft = {}
+    function craft.complete() return true end
+    Q.Trackers.wrap("Craft", craft, "complete", function() paid("Craft"); paid("Craft") end)
+    opens = 0; craft.complete({ character = ada })
+    T.check(opens == 1 and rows('"Craft"') == 2, "two records of one finished action: one append")
     local before = rows('"k"')
     T.cmd(boss, "admin", { op = "season.apply", days = 14 })   -- the batch of commands after the last tick
     T.check(rows('"k"') == before + 2 and restart() and rows('"k"') == before + 3, "a command after the last tick is there after the restart, once")

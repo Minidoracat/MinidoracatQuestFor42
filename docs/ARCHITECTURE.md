@@ -303,14 +303,14 @@ donate = { enabled = false, target = 10000, min = 10, day = 6, time = "21:00", p
   - 另存（`Store.setAside`）用位元組複製，大小相符才刪原檔；名稱用過就改 `<檔名>.2.bad.txt`、`<檔名>.2.kept.txt`，不覆寫先前留的（舊根的檔已有內容相同的另存時不再抄一次）。整份讀完、內容不是文字或超過列數才算壞（`Store.readLines` 的第二個回傳值）；開不了、讀到一半出錯只是現在讀不到，先記在記憶體、每分鐘重試，不另存、不建新檔去遮住舊檔。
   - harness `t_upgrade` 對每次檔案操作各當機一次；改 `Store` 私有檔、`Config.syncFile`、`EventLog.flush`、`Hordes` 的 marks／seq 後，跑 `lua scripts/smoke_harness.lua upgrade`（全部情境，1 分多鐘；整套 harness 只跑其中幾組當機）。
 - `identity.txt` 及其收據是舊版的私有綁定檔。現在不再讀寫；舊檔留在原處隨世界成套備份。帳號資料原本就以登入名存在 Global ModData，不重建、改名或搬移。
-- 每日記錄在該日第一次寫入時讀完整份。追加以實際位元組位置核對完整行，只重送未確認的尾段；檔尾和寫入的對不上時停一分鐘，再從檔尾接著寫（可能有一列重複），其他日期獨立。寫完還沒核對檔案就不見時，先等一分鐘看它會不會原樣回來，滿一分鐘就立刻重寫。緩衝上限 2,000 筆，未寫出的事件不跨程序保留，不能用作發獎帳本。
+- 每日記錄在該日第一次寫入時讀完整份。追加以實際位元組位置核對完整行，只重送未確認的尾段；檔尾和寫入的對不上時停一分鐘，再從檔尾接著寫（對得上的前段不重送，斷掉那一列會再寫一次），其他日期獨立。寫完還沒核對檔案就不見時，先等一分鐘看它會不會原樣回來，滿一分鐘就立刻重寫。這一分鐘與每秒的節流遇到伺服器時鐘往回調時，都從調過後的時間重新算，不會等到時間追上。緩衝上限 2,000 筆，未寫出的事件不跨程序保留，不能用作發獎帳本。
 - 每日記錄的寫入時機（issue #6，使用者 2026-12-23 選「操作一結束就寫，每秒再確認一次」）：花積分、發獎、管理指令（`EventLog` 的 `AT_ONCE`：`spend`、`exchange`、`points`、`quest_done`、`week_done`、`goal_paid`、`streak`、`achv`、`season`、`admin`、`revoke`、`hide`）在那次操作結束時整批接寫一次；`over`、`deathWipe`、`horde`、`contract` 等下一個 tick（每秒一次），排在前面的會跟著一起寫出。專服收到關服指令後還會處理一批玩家指令，之後不再有 tick 就結束程序（42.23.0 `ServerMap.java:438,544`），所以不能等到 tick 或幀尾才寫。
-  - 一次操作＝最外層的 `EventLog.batch(fn, …)`：客戶端指令、統計觸發的任務與成就（`Stats` 的 `notify`）、`Trackers`／`Quests`／`Exchange`／`Seasons`／`Contracts`／`Hordes` 的 tick。操作中出錯也照樣寫出，錯誤再往外丟。沒包到的呼叫點不會漏，只是每筆各寫一次。
+  - 一次操作＝最外層的 `EventLog.batch(fn, …)`：客戶端指令、統計觸發的任務與成就（`Stats` 的 `notify`）、`Trackers` 一次記多項統計的事件與動作、`Trackers`／`Sync`／`Quests`／`Exchange`／`Seasons`／`Contracts`／`Hordes` 的 tick。操作中出錯也照樣寫出，錯誤再往外丟。沒包到的呼叫點不會漏，只是每筆各寫一次。
   - 寫入（`Store.send`）約 0.2 ms，讀回核對（`Store.verify`）約 5 ms，所以核對留給下一個 tick；上一批沒核對前不接著寫，同一秒的第二次操作先核對再寫。舊檔第一列之後的收據當場補，不延後。
-  - 仍可能少的：寫不進去或讀不到檔案的那段時間（留在緩衝，每秒重試）；當天的檔不能用、換到 `-2` 檔的那一次（等下一次寫入）。
+  - 仍可能少的：寫不進去或讀不回來的那段時間（留在緩衝，每秒再試；當天第一次就讀不到檔、或檔尾對不上，是一分鐘後再試）；當天的檔不能用、換到 `-2` 檔的那一次（等下一次寫入）；緩衝滿 2,000 筆被擠掉的。
 - `marks.json` 讀不到或寫不進去時留在記憶體、每分鐘重試；讀不到的期間有變動的帳號（`Hordes.marksSince`，含標記不見的）以記憶體為準，其他人的標記讀到後補送給他。
 - `horde-seq-*.txt` 任一槽被鎖住時不分配新序號，槽裡沒有數字就不算它。輪替覆寫中斷留下的空槽仍由另一槽復原。
-- `events-YYYYMMDD.json`：§1 C14。行格式 `{"t":<ms>,"k":"<kind>","u":"<user>",…}`，kind：`quest_done`、`week_done`、`goal_paid`、`streak`、`achv`、`points`、`exchange`、`season`、`admin`、`over`、`revoke`、`hide`、`horde`（屍潮結束：`{ id, state, why, spawned, killed }`，沒有 `u`）。
+- `events-YYYYMMDD.json`：§1 C14。行格式 `{"t":<ms>,"k":"<kind>","u":"<user>",…}`，kind：`quest_done`、`week_done`、`goal_paid`、`streak`、`achv`、`points`、`spend`、`exchange`、`season`、`admin`、`over`、`deathWipe`、`revoke`、`hide`、`contract`、`horde`（屍潮結束：`{ id, state, why, spawned, killed }`，沒有 `u`）。
 - `config.json`：管理員覆寫（和 `root.config.overrides` 同一棵樹，排序、縮排兩格）。開服與每 60 秒（`Config.POLL_MS`，掛在 `Server.onTick`，沒人在線也跑）讀一次；文字變了就解析、驗證，整份可用才套用：每個和目前不同的頂層組 `set`、檔案沒寫的組 `del`，記一筆操作者與摘要都是 `config.json` 的變更紀錄（可以復原），稽核與事件記錄寫 `admin`／`cfg.file`。忽略前導 BOM，只接受物件。驗證不過整份不套用，`Config.file.status` 記下 `why`、`line` 或 `path`。面板套用與復原會同步寫回（`source = "panel"`）；沒有檔案時用生效中的設定重建。
 - `defaults.json`：每次開服重寫，`Catalog.DEFAULTS` 裡屬於 `Config.SCHEMA` 的組（不含 `season`，含 `hordes`），形狀和 `config.json` 相同。
 - `status.json`：`Config.file.status` 的檔案版：`ok`、`source`（`boot`／`file`／`panel`）、`at`、`time`（UTC）、`rev`，失敗時加 `why`、`line`、`path`。`kept=true`：旁邊有沒採用的 `config.json.kept.txt` 或 `config.json.bad.txt`（含帶編號的），「變更紀錄」頁多一行說明（`cfg.get` 每次重看，檔案刪掉就不顯示）。

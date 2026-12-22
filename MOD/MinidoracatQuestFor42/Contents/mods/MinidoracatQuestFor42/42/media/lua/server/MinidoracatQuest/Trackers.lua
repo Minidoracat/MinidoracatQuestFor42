@@ -227,7 +227,7 @@ function T.wrap(name, cls, method, after, before)
             if ok then pre = v end
         end
         local result = orig(self, ...)
-        if isHuman(self.character) then guard(name .. "." .. method, after, self, result, pre) end
+        if isHuman(self.character) then guard(name .. "." .. method, Q.EventLog.batch, after, self, result, pre) end
         return result
     end
     return true
@@ -289,7 +289,7 @@ local function wrapCraft()
         local ok, result = pcall(orig, self, ...)
         self.logic = real
         if not ok then error(result) end
-        if done then guard("ISHandcraftAction.performRecipe", afterCraft, self) end
+        if done then guard("ISHandcraftAction.performRecipe", Q.EventLog.batch, afterCraft, self) end
         return result
     end
 end
@@ -581,8 +581,8 @@ function T.install()
     Events.OnZombieDead.Add(function(z) Q.EventLog.batch(Q.Trackers.onZombieDead, z) end)
     Events.OnWeaponHitXp.Add(function(o, w, h) Q.Trackers.onWeaponHit(o, w, h) end)
     Events.OnHitZombie.Add(function(z, o, _, w) Q.Trackers.onHitZombie(z, o, w) end)
-    Events.AddXP.Add(function(o, perk, n) Q.Trackers.onAddXP(o, perk, n) end)
-    Events.LevelPerk.Add(function(o, perk, l, up) Q.Trackers.onLevelPerk(o, perk, l, up) end)
+    Events.AddXP.Add(function(o, perk, n) Q.EventLog.batch(Q.Trackers.onAddXP, o, perk, n) end)
+    Events.LevelPerk.Add(function(o, perk, l, up) Q.EventLog.batch(Q.Trackers.onLevelPerk, o, perk, l, up) end)
     Events.OnCharacterDeath.Add(function(c) Q.Trackers.onCharacterDeath(c) end)
     Events.OnTickEvenPaused.Add(function() Q.EventLog.batch(Q.Trackers.tick) end)
     T.installActions()

@@ -354,7 +354,7 @@ local function tail(input, pos, lines, separator)
         local remain = input:available()
         n = n + 1
         if not raw or not remain then return nil end
-        if not lines[n] or left - remain <= #raw or not Q.Util.matchesBytes(lines[n], raw) then return false end
+        if not lines[n] or left - remain <= #raw or not Q.Util.matchesBytes(lines[n], raw) then return false, n - 1 end
         left = remain
     end
     return size, n
@@ -541,23 +541,24 @@ function St.send(state, lines)
 end
 
 -- Reads state.pending back at its original position, BEFORE any retry, even if two legitimate consecutive rows are
--- identical. Returns the number of confirmed records, nil for an uncertain outcome (they stay pending, or state.blocked).
+-- identical. Returns the number of confirmed records, nil for an uncertain outcome (they stay pending). state.blocked:
+-- the file has something else after the confirmed ones.
 function St.verify(state)
     local path = state.path
     local there = current(path)
     if there ~= true then
         -- moved away before it was read back: it may come back with the rows in it, so they wait a minute for it
         local now = getTimestampMs()
-        if there == false then state.goneAt = state.goneAt or now end
+        if there == false then state.goneAt = math.min(state.goneAt or now, now) end   -- now: the clock was set back
         state.blocked = there == false and now - state.goneAt >= 60000
         return nil
     end
     state.goneAt = nil
     local size, n = inspect(path, state.pos, state.pending, state.separator)
     if size == nil then return nil end
-    if size == false then state.blocked = true; return nil end
     -- A bounded event queue may have evicted some of this batch before readback recovered.
-    local evicted = state.evicted or 0
+    local done = n and math.max(0, n - (state.evicted or 0))
+    if size == false then state.blocked = true; return done end
     if size > state.pos then state.separator = false end
     if state.bare and n > 0 then
         if state.bare == true then state.bare = state.pending[1] end
@@ -565,7 +566,7 @@ function St.verify(state)
     end
     state.pos, state.count, state.pending, state.created = size, state.count + n, nil, true
     state.evicted = nil
-    return math.max(0, n - evicted)
+    return done
 end
 
 function St.append(state, lines)

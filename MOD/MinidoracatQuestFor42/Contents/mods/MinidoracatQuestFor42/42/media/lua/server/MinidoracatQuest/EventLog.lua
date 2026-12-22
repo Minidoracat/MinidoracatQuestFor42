@@ -61,13 +61,14 @@ end
 -- Runs fn(...), one operation: its rows go to the file in one append when it ends, also when it fails.
 function L.batch(fn, ...)
     L.depth = L.depth + 1
-    local ok, err = pcall(fn, ...)
+    local ok, err, trace = pcall(fn, ...)
     L.depth = L.depth - 1
     if L.depth == 0 and L.due then
         L.due = false
         save(true)
     end
-    if not ok then error(err, 0) end
+    -- Kahlua: error's second argument is the stack trace pcall gave, not a level (BaseLib.java:248)
+    if not ok then error(err, trace or 0) end
 end
 
 -- late: what is appended now is read back by the next call. Returns true when every row is in the file for certain.
@@ -86,7 +87,8 @@ function save(late)
         local now = getTimestampMs()
         local path = Q.Store.path("events-" .. day .. (L.part[day] and "-" .. L.part[day] or "") .. ".json")
         local state = L.journals and L.journals[path]
-        if not state or (state.retryAt and now >= state.retryAt) then
+        -- more than a minute to go: the clock was set back
+        if not state or (state.retryAt and (now >= state.retryAt or now < state.retryAt - 60000)) then
             local unusable
             state, unusable = Q.Store.journal(path, 1000000)
             if not state then
@@ -121,7 +123,7 @@ function save(late)
         end
         journals[path] = state
         for i = done + 1, #rows do
-            keep[#keep + 1] = { day = day, line = rows[i], pending = i <= waiting and state or nil }
+            keep[#keep + 1] = { day = day, line = rows[i], pending = i <= done + waiting and state or nil }
         end
     end
     L.buffer, L.journals = keep, journals

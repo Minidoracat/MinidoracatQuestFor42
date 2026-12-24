@@ -447,6 +447,17 @@ end
 -- the order the requests went out in (newRequestId); nil: a server that does not send the id back
 local function seqOf(rid) return tonumber(string.match(tostring(rid), "(%d+)$") or "") end
 
+-- An answer (rows or a refusal) can come after its request was given up on (NO_REPLY), out of order. The server has
+-- just run it, so its cooldown counts from here. The newest request stays the one waited for; an older answer that comes
+-- before its own can mean it reached the server within that cooldown and is lost, so one more follows it.
+local function recordsAnswered(rid)
+    local seq, asked = seqOf(rid) or C.seq, C.recordsAskedSeq or 0
+    C.recordsAskedAt = getTimestampMs()
+    if seq >= asked then C.recordsSentAt = nil
+    elseif (C.recordsSeq or 0) < asked then C.recordsStale = true end
+    return seq
+end
+
 -- C.recordsStale: neither the rows here nor a reply still on its way will do: a state newer than the last request
 -- changed what the cards count with (H.state, onCreatePlayer), or a page wants new ones (force). They are asked for
 -- again, clear of the server's cooldown (it drops a query that comes too soon): a second after the last request and
@@ -482,8 +493,8 @@ function C.onQueryFailed(p)
             C.emit("board", C.boardKey(e.board, e.period))
         end
     elseif p.command == "records" then
-        C.recordsSentAt, C.recordsAskedAt, C.recordsError = nil, getTimestampMs(), p.code or "INTERNAL"
-        if (seqOf(p.requestId) or C.seq) < (C.recordsAskedSeq or 0) then C.recordsStale = true end   -- as in H.records
+        if recordsAnswered(p.requestId) < (C.recordsAskedSeq or 0) then return end
+        C.recordsError = p.code or "INTERNAL"
         C.emit("records")
     elseif p.command == "hello" then
         C.helloCode = p.code
@@ -496,7 +507,9 @@ end
 
 local function recordsTimeout(now)
     if C.recordsSentAt ~= nil and now - C.recordsSentAt >= C.RECORDS_TIMEOUT_MS then
-        C.recordsSentAt, C.recordsError = nil, "NO_REPLY"
+        C.recordsSentAt = nil
+        if C.recordsStale then return end   -- asked again anyway: an error only when that gets no answer either
+        C.recordsError = "NO_REPLY"
         C.emit("records")
     end
 end
@@ -799,15 +812,9 @@ end
 function H.board(p) C.onBoard(p) end
 
 function H.records(p)
-    -- a reply can still come after its request was given up on (NO_REPLY). The server has just run it, so the cooldown
-    -- counts from here even when its rows are older than the ones already here and go unused.
-    local now, seq = getTimestampMs(), seqOf(p.requestId) or C.seq
-    C.recordsAskedAt = now
-    if seq < (C.recordsSeq or 0) then return end
-    C.recordsSeq = seq
-    C.records, C.recordsAt, C.recordsSentAt, C.recordsError = p, now, nil, nil
-    -- the request sent after this one can have reached the server within the cooldown and be lost: ask once more
-    if seq < (C.recordsAskedSeq or 0) then C.recordsStale = true end
+    local seq = recordsAnswered(p.requestId)
+    if seq < (C.recordsSeq or 0) then return end   -- newer rows are here already
+    C.recordsSeq, C.records, C.recordsAt, C.recordsError = seq, p, getTimestampMs(), nil
     local by = {}
     for _, r in ipairs(type(p.rows) == "table" and p.rows or {}) do
         if type(r) == "table" and r.stat ~= nil then by[r.stat] = r end

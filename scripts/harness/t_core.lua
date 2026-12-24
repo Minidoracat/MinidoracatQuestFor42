@@ -413,6 +413,9 @@ return function(T)
     T.check(T.cmd(bob, "records", {}) == nil, "successful query sends no result")
     local rec = T.lastOf(bob, "records")
     T.check(rec.spendSeq == (acc.spendSeq or 0), "the records reply says which spendSeq's state its points are for")
+    T.cmd(bob, "records", {}, "mq-00000001-7")
+    T.check(rec.requestId == nil and T.lastOf(bob, "records").requestId == "mq-00000001-7",
+        "it carries the request's id back (the client tells late replies by it); an older client sends none")
     local found = false
     for _, row in ipairs(rec.rows) do if row.stat == "t.count" and row.total == 13 then found = true end end
     T.check(found and rec.points.balance == acc.points.balance, "records lists stats and points")

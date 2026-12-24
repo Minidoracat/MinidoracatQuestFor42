@@ -322,15 +322,63 @@ return function(T)
         C.onTick()
         b = last()
         reply(a, 3001)
-        check(asked() == m + 2 and C.recordsError == nil, "the older reply while the newer one is on its way: no error")
-        T.advance(1000)
+        T.advance(1500)
         C.onTick()
-        check(asked() == m + 3 and last() ~= b, "the newer one may never be answered: asked once more")
+        check(C.statRow(KILLS).total == 3001 and C.recordsError == nil and asked() == m + 2,
+            "the older reply first: shown, and still one request at a time")
+        T.advance(3500)
+        C.onTick()
+        check(asked() == m + 3 and last() ~= b and C.recordsError == nil, "the newer one never answered: asked again, no error in between")
         reply(last(), 3003)
         reply(b, 3002)
         T.advance(6000)
         T.tick(5)
         check(asked() == m + 3 and C.statRow(KILLS).total == 3003 and C.recordsError == nil, "then quiet, the newest rows")
+
+        -- the same on a line where every reply takes 2 s from then on
+        C.requestRecords(true)
+        a = last()
+        C.requestRecords(true)
+        T.advance(5000)
+        C.onTick()
+        reply(a, 3003)
+        local waiting = {}
+        for _ = 1, 100 do
+            local r = last()
+            if waiting[r] == nil then waiting[r] = T.now + 2000 end
+            T.advance(100)
+            for req, at in pairs(waiting) do
+                if at and T.now >= at then
+                    waiting[req] = false
+                    reply(req, 3003)
+                end
+            end
+            C.onTick()
+        end
+        check(asked() == m + 6 and C.recordsError == nil and not C.recordsStale, "one more after it, then quiet: "
+            .. (asked() - m))
+        m = asked() - 3
+
+        -- refusals out of order
+        C.requestRecords(true)
+        a = last()
+        C.requestRecords(true)
+        T.advance(5000)
+        C.onTick()
+        b = last()
+        local function refuse(r) push("result", { command = "records", ok = false, code = "NOT_READY", requestId = r.args.requestId }) end
+        refuse(a)
+        check(C.recordsError == nil and C.recordsSentAt ~= nil, "the older one refused: the newer one is still waited for")
+        reply(b, 3003)
+        T.advance(1000)
+        C.onTick()
+        check(asked() == m + 6, "and one more follows")
+        reply(last(), 3003)
+        refuse(a)
+        T.advance(6000)
+        T.tick(5)
+        check(asked() == m + 6 and C.recordsError == nil, "refused after the newer rows came: nothing changes")
+        m = asked() - 3
 
         -- refused: the cooldown counts from that answer too
         C.requestRecords(true)

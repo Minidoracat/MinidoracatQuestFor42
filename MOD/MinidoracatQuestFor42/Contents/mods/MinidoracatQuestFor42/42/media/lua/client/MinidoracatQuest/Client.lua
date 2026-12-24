@@ -444,15 +444,19 @@ function C.onBoard(p)
 end
 
 -- ===== records (my records table, achievement progress) =====
+-- C.recordsStale: a state newer than the last request changed what the cards count with (H.state, onCreatePlayer), so
+-- neither the rows here nor a reply still on its way fit it
 function C.requestRecords(force)
     local now = getTimestampMs()
     if C.recordsSentAt ~= nil then return end
-    if not force and C.records ~= nil and C.recordsAt ~= nil and now - C.recordsAt < C.RECORDS_TTL_MS then return end
-    C.recordsSentAt, C.recordsError = now, nil
+    if not force and not C.recordsStale and C.records ~= nil and C.recordsAt ~= nil
+        and now - C.recordsAt < C.RECORDS_TTL_MS then return end
+    C.recordsSentAt, C.recordsAskedAt, C.recordsError = now, now, nil
     if C.send("records", {}) == nil then
         C.recordsSentAt = nil
         return
     end
+    C.recordsStale = nil
     C.emit("records")
 end
 
@@ -480,6 +484,14 @@ local function recordsTimeout(now)
     if C.recordsSentAt ~= nil and now - C.recordsSentAt >= C.RECORDS_TIMEOUT_MS then
         C.recordsSentAt, C.recordsError = nil, "NO_REPLY"
         C.emit("records")
+    end
+end
+
+-- stale rows on screen are asked for again, clear of the server's cooldown (it drops a query that comes too soon)
+local function refreshRecords(now)
+    if C.recordsStale and C.recordsSentAt == nil and now - (C.recordsAskedAt or 0) >= 1000
+        and Q.Window ~= nil and Q.Window.visible() then
+        C.requestRecords(true)
     end
 end
 
@@ -689,8 +701,7 @@ function H.catalog(p)
     C.emit("catalog", p)
 end
 
--- a revoke since the last state: the cards take it off the totals, and older totals would come out too low
-local function revoked(old, new)
+local function changed(old, new)
     if type(new) ~= "table" then return false end
     for id, n in pairs(new) do
         if type(old) ~= "table" or old[id] ~= n then return true end
@@ -702,12 +713,13 @@ function H.state(p)
     -- states are not sure to come in the order sent: one from before a spend must not replace the one after it
     -- (the deltas that follow are for the newer one: H.delta). spendSeq only grows while connected.
     if C.state ~= nil and (tonumber(p.spendSeq) or 0) < C.spendSeq() then return end
-    local stale = C.records ~= nil and revoked(C.state and C.state.achvOff, p.achvOff)
+    -- a tier or a revoke since the last state: with older totals the card would lag behind its tier, or come out too low
+    local last = C.state or {}
+    if changed(last.achv, p.achv) or changed(last.achvOff, p.achvOff) then C.recordsStale = true end
     C.state = p
     if type(p.now) == "number" then C.skew = p.now - getTimestampMs() end
     C.helloWaiting, C.helloTries, C.helloCode = false, 0, nil
     C.emit("state", p)
-    if stale then C.requestRecords(true) end
 end
 
 function H.delta(p)
@@ -745,6 +757,7 @@ local function clearAccount()
         Q.HordeResult.close()
     end
     C.state, C.catalog, C.records, C.recordsBy, C.recordsAt, C.recordsSentAt, C.recordsError = nil, nil, nil, nil, nil, nil, nil
+    C.recordsStale, C.recordsAskedAt = nil, nil
     C.boards, C.boardQueue, C.boardSentAt, C.boardInFlight, C.pending = {}, nil, nil, nil, {}
     C.spendRid, C.helloWaiting, C.helloCode, C.helloTries = nil, false, nil, 0
     C.invalidate()
@@ -846,6 +859,7 @@ function C.onTick()
     C.pumpBoard(now)
     boardTimeouts(now)
     recordsTimeout(now)
+    refreshRecords(now)
 end
 
 -- first hello waits for the first OnTick after OnGameStart (MP: sending inside OnGameStart takes the
@@ -866,6 +880,7 @@ end
 function C.onCreatePlayer(playerNum)
     if playerNum == 0 and C.started then
         C.helloTries = 0
+        C.recordsStale = true   -- the one-life counts start over
         C.hello()
     end
 end

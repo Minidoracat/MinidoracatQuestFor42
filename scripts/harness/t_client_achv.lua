@@ -57,6 +57,12 @@ return function(T)
         return out
     end
     local function fresh() settle() C.requestRecords(true) return cards() end
+    -- pins and what the server counts for each, whatever the panel makes of them
+    local function pinned()
+        local out = {}
+        for _, id in ipairs(acc.pins or {}) do out[string.match(id, "^a:(.+)$") or id] = true end
+        return out
+    end
     local function row(id)
         for _, r in ipairs(MQ.Hud.rows(C.state, C.defs())) do if r.id == "a:" .. id then return r end end
         return {}
@@ -89,6 +95,19 @@ return function(T)
         check(reads(cards().kills_improvised, acc.total[KILLS], 25), "achvOff " .. tostring(st.achvOff) .. ": the lifetime total, no error")
     end
 
+    -- the page stays open and nobody asks for the totals: the pushes alone must bring them
+    T.section("issue #7: a catch-up while the page is open")
+    boot()
+    push(KILLS, 800)
+    acc.total["achv.tiers"], acc.season["achv.tiers"], acc.achv.achv_tiers = 149, 149, 2
+    T.cmd(p, "hello")
+    T.cmd(p, "pin", { id = "a:achv_tiers", on = true })
+    check(reads(fresh().achv_tiers, 149, 150), "149 tiers: 149 / 150")
+    check(tiers("kills_improvised", { 25, 250, 500, 5000, 12500 }) and reads(cards().achv_tiers, 149, 150), "a threshold is lowered")
+    minute()
+    check(acc.achv.achv_tiers == 3 and reads(cards().achv_tiers, 151, 300) and row("achv_tiers").prog == 151,
+        "a minute later the card and the tracker both read 151 / 300")
+
     T.section("issue #7: a one-life achievement revoked, then a new character")
     boot({ hours = 120 * 24 })
     check(acc.achv.life_days == 3 and revoke("life_days", 2) and reads(cards().life_days, 30, 100), "day 120, revoked to tier II: 30 / 100")
@@ -104,6 +123,55 @@ return function(T)
     minute()
     check(acc.achv.life_days == 3, "day 190: tier III")
 
+    -- MP: the reply to a request from before the revoke comes after the state that carries it
+    T.section("issue #7: a revoke while the totals are on their way (multiplayer)")
+    do
+        local st, cat = T.deepcopy(C.state), T.deepcopy(C.catalog)
+        local ui = MinidoracatUI
+        MQ = T.bootClient()
+        MinidoracatUI = ui
+        C = MQ.Client
+        T.player({ name = "solo" })
+        T.fire("OnGameStart")
+        T.tick(1)
+        local function push(cmd, a) T.fire("OnServerCommand", MQ.Contract.MODULE, cmd, T.deepcopy(a)) end
+        local function asked()
+            local n = 0
+            for _, m in ipairs(T.clientSent) do if m.command == "records" then n = n + 1 end end
+            return n
+        end
+        local function rows(n) push("records", { rows = { { stat = KILLS, season = n, life = n, total = n } } }) end
+        push("catalog", cat)
+        st.achv, st.achvOff = { kills_improvised = 2 }, nil
+        push("state", st)
+        MQ.Window.open("achievements")
+        MQ.Window.select("achievements")
+        T.tick(1)
+        local before = asked()
+        check(before >= 1 and C.recordsSentAt ~= nil, "the page asked for the totals")
+        st.achvOff = { kills_improvised = 2750 }
+        push("state", st)
+        rows(2999)
+        T.tick(2)
+        check(asked() == before, "not again within the server's cooldown: it would be dropped")
+        T.advance(1000)
+        T.tick(1)
+        check(asked() == before + 1, "then once more")
+        rows(3000)
+        T.advance(3000)
+        T.tick(5)
+        check(asked() == before + 1 and reads(cards().kills_improvised, 250, 1000), "and only once: 250 / 1000")
+        st.achv.kills_improvised = 3
+        push("state", st)
+        MQ.Window.close()
+        T.advance(3000)
+        T.tick(5)
+        check(asked() == before + 1, "a closed window asks for nothing")
+        MQ.Window.open("achievements")
+        T.tick(1)
+        check(asked() == before + 2, "opened again within the 30 s the totals are kept: asked anew, a tier came in between")
+    end
+
     -- Random play, admin edits, deaths and logins: after the next poll every card is the server's number, and no card
     -- is full without its tier.
     T.section("issue #7: random play against every card")
@@ -112,11 +180,16 @@ return function(T)
         seed = (seed * 48271) % 2147483647
         return seed % n + 1
     end
-    local steps, seen, wrong, full, trk = 0, 0, {}, {}, {}
+    local steps, seen, wrong, full, trk, rowsSeen = 0, 0, {}, {}, {}, 0
     for _ = 1, 4 do
         boot()
         local list = MQ.Achievements.list()
         local counts = { KILLS, "zombie.kills.axe", "craft.count", "walk.km", "deaths" }
+        local known = 0
+        for _, id in ipairs({ "kills_improvised", "life_days", "skill_axe", "walk" }) do
+            if MQ.Achievements.get(id) ~= nil then known = known + 1 end
+        end
+        assert(known == 4, "the thresholds below name real achievements")
         local perks = { Perks.Axe, Perks.Cooking, Perks.Fitness }
         for _, id in ipairs({ "kills_improvised", "life_days", "skill_axe" }) do
             T.cmd(p, "pin", { id = "a:" .. id, on = true })
@@ -142,18 +215,16 @@ return function(T)
                     revoke(id, rnd(acc.achv[id]) - 1)
                 end
             elseif op == 7 then
-                local a = MQ.Achievements.get(({ "kills_improvised", "life_days", "skill_axe", "walk_km" })[rnd(4)])
-                if a ~= nil then
-                    local by, out = rnd(12) / 8, {}
-                    for i, t in ipairs(a.tiers) do out[i] = math.max((out[i - 1] or 0) + 1, math.floor(t * by)) end
-                    tiers(a.id, out)
-                end
+                local a = MQ.Achievements.get(({ "kills_improvised", "life_days", "skill_axe", "walk" })[rnd(4)])
+                local by, out = rnd(12) / 8, {}
+                for i, t in ipairs(a.tiers) do out[i] = math.max((out[i - 1] or 0) + 1, math.floor(t * by)) end
+                tiers(a.id, out)
             else
                 T.cmd(p, "hello")
             end
             minute()
             steps = steps + 1
-            local now = fresh()
+            local now, pins = fresh(), pinned()
             for _, a in ipairs(MQ.Achievements.list()) do
                 local m = now[a.id]
                 local v = (a.scope == "life" and acc.life or acc.total)[a.stat] or 0
@@ -161,13 +232,17 @@ return function(T)
                 seen = seen + 1
                 if m == nil or m.tier ~= (acc.achv[a.id] or 0) or m.value ~= v then wrong[#wrong + 1] = a.id end
                 if m ~= nil and not m.maxed and m.value >= m.target then full[#full + 1] = a.id end
-                local r = row(a.id)
-                if r.id ~= nil and (r.prog ~= m.value or r.target ~= m.target) then trk[#trk + 1] = a.id end
+                if pins[a.id] then
+                    local r = row(a.id)
+                    rowsSeen = rowsSeen + 1
+                    if r.prog ~= m.value or r.target ~= m.target then trk[#trk + 1] = a.id end
+                end
             end
         end
     end
     check(#wrong == 0, "every card shows the server's number (" .. seen .. " cards after " .. steps .. " steps; " ..
         #wrong .. " differ " .. tostring(wrong[1]) .. ")")
     check(#full == 0, "no card is full without its tier (" .. #full .. " " .. tostring(full[1]) .. ")")
-    check(#trk == 0, "the tracker panel reads the same as the card (" .. #trk .. " " .. tostring(trk[1]) .. ")")
+    check(#trk == 0 and rowsSeen > 0, "every pinned one reads the same in the tracker panel (" .. rowsSeen .. " rows; " ..
+        #trk .. " differ " .. tostring(trk[1]) .. ")")
 end

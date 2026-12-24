@@ -121,6 +121,34 @@ return function(T)
         push("zombie.kills.axe", 25)   -- tier I, below broadcast.minTier
         settle()
         check(acc.achv.achv_tiers == 3 and notices(bob, "broadcast") == 1, "reached by playing: announced as before")
+
+        -- one kill brings a tier already met (I, lowered to 20) and one it reaches (II, 25), both below broadcast.minTier:
+        -- achv_tiers III is news only when the played one is the 150th
+        local function mixed(count, ceiling)
+            Q = boot()
+            boss, bob = join{ name = "boss", admin = true }, join{ name = "bob" }
+            alice, acc = join{ name = "alice", hours = 0 }
+            push(KILLS, 24)
+            minute()
+            acc.total["achv.tiers"], acc.season["achv.tiers"], acc.achv.achv_tiers = count, count, 2
+            lower(boss, "kills_improvised", { 20, 25, 1000, 5000, 12500 })
+            if ceiling ~= nil then Q.Config.get().ceilings["achv.tiers"] = ceiling end
+            settle()
+            T.clearOutbox()
+            push(KILLS, 1)
+            settle()
+            local cast = {}
+            for _, x in ipairs(T.sentTo(bob, "toast")) do
+                if x.kind == "broadcast" then cast[#cast + 1] = x.id .. ":" .. x.tier end
+            end
+            return acc.achv.kills_improvised, acc.achv.achv_tiers, table.concat(cast, " ")
+        end
+        local k, a, cast = mixed(149, nil)
+        check(k == 2 and a == 3 and cast == "", "149 before: the caught-up tier is the 150th, nobody else is told (" .. cast .. ")")
+        k, a, cast = mixed(148, nil)
+        check(k == 2 and a == 3 and cast == "achv_tiers:3", "148 before: the played one is the 150th, announced (" .. cast .. ")")
+        k, a, cast = mixed(149, 1)
+        check(k == 2 and a == 3 and cast == "", "149 before, a ceiling of 1 a minute: quiet (" .. cast .. ")")
     end
 
     T.section("issue #7: a stat at its ceiling, the tracker panel, players the poll leaves alone")
@@ -176,8 +204,8 @@ return function(T)
             "revoked to tier II: three polls later still tier II, no points")
         T.cmd(alice, "watch", { on = true })
         local st = T.lastOf(alice, "state")
-        check(st.achvOff ~= nil and st.achvOff.kills_improvised == 2750 and st.trk.kills_improvised.v == 250,
-            "the state carries what was taken off (2750); trk is the rest (250)")
+        check(st.achvOff ~= nil and st.achvOff.kills_improvised == 2750 and st.trk.kills_improvised.v == 3000,
+            "the state carries what was taken off (2750); trk stays the count (3000), as an older client reads it")
         push(KILLS, 749)
         check(acc.achv.kills_improvised == 2, "749 more: not yet")
         push(KILLS, 1)
@@ -216,9 +244,30 @@ return function(T)
         for _ = 1, 2 do minute() end
         settle()
         check(acc.achv.h_pacifist == 1 and acc.titles.h_pacifist == true, "10 days, no kills: unlocked with its title")
-        check(acc.points.season == 0 and acc.points.balance == 0 and acc.points.total >= 30,
-            "the points are lifetime only (" .. acc.points.season .. "/" .. acc.points.total .. "/" .. acc.points.balance .. ")")
-        check(notices(vet, "achv") == 0 and notices(bob, "broadcast") == 0, "and nobody is told, like the rest of the import")
+        local once = Q.Achievements.get("life_days").pts[1] + Q.Achievements.get("h_pacifist").pts[1]
+        local function lifetimeOnly()
+            return acc.points.season == 0 and acc.points.balance == 0 and acc.points.total == once
+        end
+        check(lifetimeOnly(), "the points are lifetime only (" .. acc.points.season .. "/" .. acc.points.total .. "/" ..
+            acc.points.balance .. ")")
+        T.cmd(vet, "hello")
+        minute()
+        settle()
+        check(lifetimeOnly(), "another login and poll add nothing")
+        check(notices(vet, "achv") == 0 and notices(vet, "achvMany") == 0 and notices(bob, "broadcast") == 0,
+            "and nobody is told, like the rest of the import")
+
+        -- a save this version must not write (Store.readOnly): the login leaves the account for a later one
+        local ro, ra = join{ name = "ro", hours = 0 }
+        ra.imported, ro.hours = nil, 10 * 24
+        local was0 = Q.Util.encode(ra)
+        Q.Store.readOnly = true
+        T.cmd(ro, "hello")
+        check(Q.Util.encode(ra) == was0, "read-only save: a first login changes nothing")
+        Q.Store.readOnly = false
+        for _ = 1, 2 do T.cmd(ro, "hello") end
+        check(ra.achv.h_pacifist == 1 and ra.points.total == once and ra.points.balance == 0,
+            "writable again: imported once (" .. ra.points.total .. ")")
 
         local young, ya = join{ name = "young", hours = 5 * 24 }
         minute()

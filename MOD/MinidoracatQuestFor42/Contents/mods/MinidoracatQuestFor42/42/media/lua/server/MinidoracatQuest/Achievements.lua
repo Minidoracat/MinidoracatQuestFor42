@@ -135,7 +135,9 @@ end
 -- had: what the player had counted before this change. A tier at or below it is a catch-up (a lowered threshold, a new
 -- default): only the player hears of it, whatever sets it off (issue #7)
 local function unlock(acc, user, d, from, to, quiet, cfg, had)
+    local old = 0   -- how many of these tiers are a catch-up
     for t = from + 1, to do
+        if d.tiers[t] <= had then old = old + 1 end
         local pts = d.pts[t] or 0
         if pts > 0 then MQ.Points.award(acc, user, pts, quiet and "import" or "achv", d.id .. ":" .. t) end
         local title = d.titles[t]
@@ -160,8 +162,9 @@ local function unlock(acc, user, d, from, to, quiet, cfg, had)
         for _, n in pairs(acc.achv) do total = total + n end
         MQ.Stats.seed(acc, user, A.TIER_STAT, total)
     elseif MQ.Stats.def(A.TIER_STAT) then
-        -- the count can unlock achv_tiers in turn: after a catch-up that one is no server-wide news either
-        MQ.Stats.add(user, A.TIER_STAT, to - from, { noBroadcast = d.tiers[to] <= had })
+        -- the count can unlock achv_tiers in turn: what the caught-up tiers alone unlock is no server-wide news either
+        if old > 0 then MQ.Stats.add(user, A.TIER_STAT, old, { noBroadcast = true }) end
+        if to - from > old then MQ.Stats.add(user, A.TIER_STAT, to - from - old) end
     end
 end
 
@@ -169,6 +172,7 @@ end
 --   noBroadcast = true (catch-up at login and in the minute poll: tiers a new default or a lowered threshold already
 --   gives; toast only), delta = how much the stat just rose (tiers met before the rise are a catch-up too) }
 function A.evaluate(acc, user, opts)
+    if MQ.Store.readOnly then return 0 end   -- Points.award pays nothing then: the tier would be lost without its points
     opts = opts or {}
     local list, byStat = A.list()
     if opts.stat then list = byStat[opts.stat] end
@@ -274,7 +278,7 @@ end
 -- ---------- import (spec A.6): once per account, lifetime only, silent ----------
 
 function Imp.baseline(acc, user, player)
-    if acc.imported then return end
+    if acc.imported or MQ.Store.readOnly then return end
     acc.imported = true
     local S = MQ.Stats
     local hours = player:getHoursSurvived() or 0

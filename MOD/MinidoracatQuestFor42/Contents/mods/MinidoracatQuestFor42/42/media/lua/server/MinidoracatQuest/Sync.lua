@@ -197,15 +197,15 @@ local function pinned(acc, prefix)
 end
 
 -- { [achId] = { t = unlocked tier, v = value } } for the pinned achievements; the value is what the
--- achievements page shows (this life for scope "life", else the lifetime total; less what a revoke took off)
+-- achievements page shows (this life for scope "life", else the lifetime total); the client takes state.achvOff off both
 function Y.trk(acc)
-    local out, off = {}, acc.achvOff or {}
+    local out = {}
     for _, id in ipairs(acc.pins or {}) do
         local aid = string.sub(id, 1, 2) == "a:" and string.sub(id, 3) or nil
         local d = aid and achDef(aid) or nil
         if d ~= nil then
             local scope = (d.scope == "life" and acc.life or acc.total) or {}
-            out[aid] = { t = acc.achv[aid] or 0, v = math.max(0, (scope[d.stat] or 0) - (off[aid] or 0)) }
+            out[aid] = { t = acc.achv[aid] or 0, v = scope[d.stat] or 0 }
         end
     end
     return out

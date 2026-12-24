@@ -308,7 +308,7 @@ A few players each stake points as a squad and meet a kill target together withi
 [*] [b]About 115 in total[/b]: 114 built in; a server may add custom achievements or achievements from other mods.
 [*] [b]Filters[/b]: "Upgradable" lists achievements below their top tier; hidden ones not yet unlocked are left out.
 [*] [b]How the five tiers work[/b]: for most counts, Legend V is 2.5 times Platinum IV. Skill achievements are skill levels 2 / 4 / 6 / 8 / 10, or 6 to 10 for Fitness and Strength. Admins can add up to 10 tiers.
-[*] [b]One-life achievements[/b]: those marked "One life" use this life's stats and start over after death; the rest use your all-time totals across characters.
+[*] [b]One-life achievements[/b]: cards marked "One life" show this life's stats and start over after death. Unlocking goes by your best life, so after a threshold is lowered an earlier life counts too. The rest use your all-time totals across characters.
 [*] [b]Raised thresholds[/b]: unlocked achievements are never taken back. When thresholds are lowered or an update adds tiers, the tiers you already reached are added: within about a minute if you are online, otherwise at your next login (points paid as usual, only you get the notice).
 [/list]
 [h3]Group play achievements[/h3]
@@ -584,7 +584,7 @@ The four tabs after the divider: Players, Report, Balance, History.
 [*] [b]Per-minute limits[/b]: "Per-minute limits..." at the bottom of the page lists the stats that have one (1-1,000,000); changes go into pending changes like any other. Personal bests have no such limit.
 [*] [b]Look up an account[/b]: press View on a row, or type the account.
 [*] [b]Revoke achievements[/b]: down to a chosen tier, or all of it; titles from the removed tiers are taken back too.
-[*] [b]Points a revoke takes[/b]: what those tiers are worth now comes off the season and all-time points (never below 0), not the balance. Progress starts again from the threshold of the tier that is kept, and the player's Achievements page and tracker panel show it that way.
+[*] [b]Points a revoke takes[/b]: what those tiers are worth now comes off the season and all-time points (never below 0), not the balance. Progress starts again from the threshold of the tier that is kept, and the player's Achievements page and tracker panel show it that way. On a one-life achievement the days taken off stay off for later characters, so a new one starts at 0.
 [*] [b]Remove from or return to the leaderboards[/b]: data is kept. Revoking and removing require a reason and record who did it.
 [/list]
 [h3]Report[/h3]
@@ -794,7 +794,7 @@ https://github.com/Minidoracat/MinidoracatQuestFor42#給其他-mod-的-api
 [/list]
 [h3]I added the mod to an old save. Does my earlier progress count?[/h3]
 [list]
-[*] Your current character's zombie kills, days survived in this life and skill levels are imported the first time each account appears, and matching achievements unlock quietly; everything else counts from the day the mod is added.
+[*] Your current character's zombie kills, days survived in this life and skill levels are imported the first time each account appears, and matching achievements unlock quietly; for a character without zombie kills, the days without a kill count too. Everything else counts from the day the mod is added.
 [*] Points from imported achievements only go to "earned all-time"; they do not count for the season and cannot be exchanged.
 [*] If the character has already survived 24 in-game hours or killed 5 zombies, the newcomer quests are skipped.
 [/list]

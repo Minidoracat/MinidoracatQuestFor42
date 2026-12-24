@@ -777,16 +777,23 @@ return function(T)
     check(drew(hp, "IGUI_MQ_UI_HordeRes_cancelled") and drew(hp, "IGUI_MQ_UI_HordesNote"), "a cancel; the note under the list")
     C.state.hordes = { on = true, cur = { id = 10, name = "Gas", x = 10620, y = 9810, state = "announced", kinds = {}, startMs = now + 600000 },
         last = { id = 11, name = "Gas", state = "success", endedAt = now - 60000, spawned = 4, killed = 4, mine = 0 } }
+    local function asked()
+        local n = 0
+        for _, m in ipairs(T.clientSent) do if m.command == "records" then n = n + 1 end end
+        return n
+    end
     C.recordsSentAt = nil
     T.advance(1000)   -- clear of the request the page made when it opened
+    local before = asked()
     MQ.PageHordes.layout(hp)
     check(drew(hp, "IGUI_MQ_Horde_Title_soon|Gas") and not drew(hp, "IGUI_MQ_UI_HordesNone"), "a warned horde: the daily page banner on top")
-    check(C.recordsSentAt ~= nil, "a result newer than the list: the records are asked again")
-    C.recordsSentAt = nil
+    check(asked() == before + 1, "a result newer than the list: the records are asked again")
     MQ.PageHordes.layout(hp)
-    check(C.recordsSentAt == nil, "asked once for that result")
     push("records", { rows = {}, points = { season = 640, total = 1240, balance = 840 }, hordes = {} })
+    T.advance(1000)
     MQ.PageHordes.layout(hp)
+    C.onTick()
+    check(asked() == before + 1, "asked once for that result")
     check(drew(hp, "IGUI_MQ_UI_HordesEmpty") and drew(hp, "0"), "no result yet: the empty line; the tiles read 0")
     getText = gtH
     C.state.hordes = nil

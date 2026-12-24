@@ -335,6 +335,28 @@ return function(T)
         T.tick(5)
         check(asked() == m + 3 and C.statRow(KILLS).total == 3003 and C.recordsError == nil, "then quiet, the newest rows")
 
+        -- an answer older than the rows here goes unused, but the request on its way can be lost to it all the same
+        C.requestRecords(true)
+        a = last()
+        C.requestRecords(true)
+        T.advance(5000)
+        C.onTick()
+        reply(last(), 3002)
+        T.advance(1000)
+        C.requestRecords(true)
+        T.advance(4900)
+        reply(a, 3001)
+        T.advance(100)
+        C.onTick()
+        check(C.statRow(KILLS).total == 3002 and C.recordsError == nil and asked() == m + 6,
+            "given up on while a second has not passed: no error, not asked yet")
+        T.advance(900)
+        C.onTick()
+        check(asked() == m + 7, "then asked")
+        reply(last(), 3003)
+        T.advance(1000)
+        m = asked() - 3
+
         -- the same on a line where every reply takes 2 s from then on
         C.requestRecords(true)
         a = last()

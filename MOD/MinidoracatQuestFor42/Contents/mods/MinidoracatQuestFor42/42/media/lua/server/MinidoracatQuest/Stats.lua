@@ -155,6 +155,7 @@ function S.resetLife(user)
     if acc == nil or Q.Store.readOnly then return end
     acc.life = {}
     acc.base = nil
+    if Q.Sync then Q.Sync.dirty(user, "trk") end   -- a pinned one-life achievement starts over
     local rules = Q.Config.get().rules
     if not (rules and rules.deathWipe) then return end
     local lost = acc.points.season

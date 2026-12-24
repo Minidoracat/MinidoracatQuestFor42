@@ -1234,4 +1234,5 @@ return function(T)
     end)
 
     dofile("scripts/harness/t_systems_shop.lua")(T)
+    dofile("scripts/harness/t_systems_achv.lua")(T)
 end

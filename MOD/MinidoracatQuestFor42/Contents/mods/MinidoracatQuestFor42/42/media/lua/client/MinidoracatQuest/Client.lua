@@ -689,14 +689,25 @@ function H.catalog(p)
     C.emit("catalog", p)
 end
 
+-- a revoke since the last state: the cards take it off the totals, and older totals would come out too low
+local function revoked(old, new)
+    if type(new) ~= "table" then return false end
+    for id, n in pairs(new) do
+        if type(old) ~= "table" or old[id] ~= n then return true end
+    end
+    return false
+end
+
 function H.state(p)
     -- states are not sure to come in the order sent: one from before a spend must not replace the one after it
     -- (the deltas that follow are for the newer one: H.delta). spendSeq only grows while connected.
     if C.state ~= nil and (tonumber(p.spendSeq) or 0) < C.spendSeq() then return end
+    local stale = C.records ~= nil and revoked(C.state and C.state.achvOff, p.achvOff)
     C.state = p
     if type(p.now) == "number" then C.skew = p.now - getTimestampMs() end
     C.helloWaiting, C.helloTries, C.helloCode = false, 0, nil
     C.emit("state", p)
+    if stale then C.requestRecords(true) end
 end
 
 function H.delta(p)

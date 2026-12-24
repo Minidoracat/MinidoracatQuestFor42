@@ -56,7 +56,8 @@ function Y.state(user, acc, player)
         v = 1, user = user, admin = player ~= nil and Q.Server ~= nil and Q.Server.isAdmin(player), now = now,
         dayKey = K.dayKey(now), resetAt = K.nextResetMs(now), weekKey = K.weekKey(now), weekResetAt = K.weekResetMs(now),
         points = { season = acc.points.season, total = acc.points.total, balance = acc.points.balance },
-        achv = acc.achv, titles = titles, titleAt = acc.titleAt, titleSrc = acc.titleSrc, title = acc.title, prefs = acc.prefs,
+        achv = acc.achv, achvOff = acc.achvOff,   -- achvOff: what revokes took off the totals (Achievements.revoke)
+        titles = titles, titleAt = acc.titleAt, titleSrc = acc.titleSrc, title = acc.title, prefs = acc.prefs,
         anon = acc.anon == true,
         unseen = acc.unseen or 0, pins = acc.pins or {}, trk = Y.trk(acc),
         spent = acc.spent or {},   -- last 10 point-sink entries, newest first (Points.pay / unpay mark "all")
@@ -196,15 +197,15 @@ local function pinned(acc, prefix)
 end
 
 -- { [achId] = { t = unlocked tier, v = value } } for the pinned achievements; the value is what the
--- achievements page shows (this life for scope "life", else the lifetime total)
+-- achievements page shows (this life for scope "life", else the lifetime total; less what a revoke took off)
 function Y.trk(acc)
-    local out = {}
+    local out, off = {}, acc.achvOff or {}
     for _, id in ipairs(acc.pins or {}) do
         local aid = string.sub(id, 1, 2) == "a:" and string.sub(id, 3) or nil
         local d = aid and achDef(aid) or nil
         if d ~= nil then
             local scope = (d.scope == "life" and acc.life or acc.total) or {}
-            out[aid] = { t = acc.achv[aid] or 0, v = scope[d.stat] or 0 }
+            out[aid] = { t = acc.achv[aid] or 0, v = math.max(0, (scope[d.stat] or 0) - (off[aid] or 0)) }
         end
     end
     return out

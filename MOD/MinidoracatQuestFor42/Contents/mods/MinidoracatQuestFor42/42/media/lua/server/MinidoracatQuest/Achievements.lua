@@ -132,7 +132,9 @@ local function broadcastable(cfg, d, tier)
     return tier >= min or (#d.tiers < min and tier == #d.tiers)
 end
 
-local function unlock(acc, user, d, from, to, quiet, cfg, now, noBroadcast)
+-- had: what the player had counted before this change. A tier at or below it is a catch-up (a lowered threshold, a new
+-- default): only the player hears of it, whatever sets it off (issue #7)
+local function unlock(acc, user, d, from, to, quiet, cfg, had)
     for t = from + 1, to do
         local pts = d.pts[t] or 0
         if pts > 0 then MQ.Points.award(acc, user, pts, quiet and "import" or "achv", d.id .. ":" .. t) end
@@ -142,7 +144,7 @@ local function unlock(acc, user, d, from, to, quiet, cfg, now, noBroadcast)
             acc.unseen = (acc.unseen or 0) + 1
             MQ.EventLog.write("achv", user, { id = d.id, tier = t, pts = pts })
             MQ.Sync.toast(user, { kind = "achv", id = d.id, tier = t, pts = pts })
-            if not noBroadcast and broadcastable(cfg, d, t) then
+            if d.tiers[t] > had and broadcastable(cfg, d, t) then
                 MQ.Sync.broadcastToast({ kind = "broadcast", who = not acc.anon and user or nil, id = d.id, tier = t,
                     titleId = title }, user)
             end
@@ -152,24 +154,26 @@ local function unlock(acc, user, d, from, to, quiet, cfg, now, noBroadcast)
     if to >= #d.tiers then MQ.Sync.unpin(acc, user, "a:" .. d.id) end   -- nothing left to track
     if not quiet and MQ.Report then MQ.Report.add("tiers", nil, to - from) end
     MQ.Sync.dirty(user, "achv")
+    MQ.Sync.dirty(user, "trk")   -- "achv" alone sends nothing to a tracker panel whose window is closed
     if quiet then
         local total = 0
         for _, n in pairs(acc.achv) do total = total + n end
         MQ.Stats.seed(acc, user, A.TIER_STAT, total)
     elseif MQ.Stats.def(A.TIER_STAT) then
-        MQ.Stats.add(user, A.TIER_STAT, to - from)
+        -- the count can unlock achv_tiers in turn: after a catch-up that one is no server-wide news either
+        MQ.Stats.add(user, A.TIER_STAT, to - from, { noBroadcast = d.tiers[to] <= had })
     end
 end
 
 -- opts = { stat = id (only that stat's achievements), quiet = true (import: lifetime points only),
---   noBroadcast = true (login catch-up: tiers a new default or a lowered threshold already gives; toast only) }
+--   noBroadcast = true (catch-up at login and in the minute poll: tiers a new default or a lowered threshold already
+--   gives; toast only), delta = how much the stat just rose (tiers met before the rise are a catch-up too) }
 function A.evaluate(acc, user, opts)
     opts = opts or {}
     local list, byStat = A.list()
     if opts.stat then list = byStat[opts.stat] end
     if not list then return 0 end
     local cfg = MQ.Config.get()
-    local now = getTimestampMs()
     local off = acc.achvOff or {}
     local n = 0
     for _, d in ipairs(list) do
@@ -180,7 +184,7 @@ function A.evaluate(acc, user, opts)
             if v >= nextT then
                 local to = cur
                 while d.tiers[to + 1] and v >= d.tiers[to + 1] do to = to + 1 end
-                unlock(acc, user, d, cur, to, opts.quiet, cfg, now, opts.noBroadcast)
+                unlock(acc, user, d, cur, to, opts.quiet, cfg, opts.noBroadcast and v or v - (opts.delta or v))
                 n = n + to - cur
             end
         end
@@ -189,7 +193,8 @@ function A.evaluate(acc, user, opts)
 end
 
 function A.onStat(acc, user, stat, delta, opts)
-    A.evaluate(acc, user, { stat = stat, quiet = opts and opts.quiet })
+    A.evaluate(acc, user, { stat = stat, delta = delta, quiet = opts and opts.quiet,
+        noBroadcast = opts and opts.noBroadcast })
 end
 
 -- A title set on a tier after the player reached it (admin panel; issue #4, owner 2026-12-19): hello grants it quietly,
@@ -273,9 +278,12 @@ function Imp.baseline(acc, user, player)
     acc.imported = true
     local S = MQ.Stats
     local hours = player:getHoursSurvived() or 0
+    local days = math.floor(hours / 24)
     -- the vanilla count is this character's, so it is this life's too: pacifist.days must not see a killer as clean
     S.seed(acc, user, "zombie.kills", player:getZombieKills() or 0, true)
-    S.seed(acc, user, "life.days", math.floor(hours / 24))
+    S.seed(acc, user, "life.days", days, true)
+    -- the rule of Trackers.pollPlayer, which would otherwise count these days as play: exchangeable points (issue #7)
+    if (acc.life["zombie.kills"] or 0) == 0 then S.seed(acc, user, "pacifist.days", days, true) end
     -- rules.ownLevels: a fresh character's levels are the ones it started with; the first poll makes them its base
     local rules = MQ.Config.get().rules
     if not (rules and rules.ownLevels and hours < 24) then

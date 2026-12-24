@@ -526,6 +526,10 @@ function T.pollPlayer(p, now)
     end
 
     T.skillTotals(p, user, T.ownBase(p, acc, true))
+
+    -- tiers a lowered threshold already gives, for players who stay online (issue #7); last, so that a tier reached
+    -- in this poll is still announced
+    Q.Achievements.evaluate(acc, user, { noBroadcast = true })
 end
 
 function T.sleepCheck(p)

@@ -1,7 +1,8 @@
 -- MinidoracatQuest/PageAchievements.lua: achievements page (spec 8.2): unlocked count in the title row, category chips
 --   with unlocked/total each (categories without achievements are hidden), one card per achievement: icon with a
 --   tier-colored frame, tier badge in text and color, next tier with threshold and points, progress bar from the
---   records totals (scope "life" reads the this-life column); hidden achievements show only their hint until unlocked.
+--   records totals (scope "life" reads the this-life column) less what a revoke took off (state.achvOff; an older
+--   server sends none); hidden achievements show only their hint until unlocked.
 --   The horde category only where hordes run (state.hordes.on, the rule of the Hordes page; user 2026-10-26); the
 --   sleep achievements only where players can sleep or once unlocked (Catalog.statOn; owner 2026-10-29).
 --   Icons: media/ui/MinidoracatQuest/ach/<icon>.png, missing -> framework icon tinted with the tier color.
@@ -21,8 +22,8 @@ local PAD, GAP = D.PAD, D.GAP
 P.ICON_DIR = "media/ui/MinidoracatQuest/ach/"
 
 -- ===== model (harness tests these) =====
--- a = effective achievement, tier = unlocked tier (0 = locked), row = records row or nil
-function P.model(a, tier, row)
+-- a = effective achievement, tier = unlocked tier (0 = locked), row = records row or nil, off = state.achvOff[a.id]
+function P.model(a, tier, row, off)
     tier = math.floor(tonumber(tier) or 0)
     local n = #a.tiers
     local m = { tier = tier, maxed = n > 0 and tier >= n, locked = tier <= 0, hiddenLocked = a.hidden and tier <= 0 }
@@ -31,7 +32,9 @@ function P.model(a, tier, row)
         m.target = tonumber(a.tiers[tier + 1]) or 0
         m.pts = tonumber(a.pts[tier + 1]) or 0
     end
-    if row ~= nil then m.value = tonumber(a.scope == "life" and row.life or row.total) or 0 end
+    if row ~= nil then
+        m.value = math.max(0, (tonumber(a.scope == "life" and row.life or row.total) or 0) - (tonumber(off) or 0))
+    end
     return m
 end
 
@@ -203,6 +206,7 @@ function P.layout(page)
         return
     end
     local achv = type(s.achv) == "table" and s.achv or {}
+    local off = type(s.achvOff) == "table" and s.achvOff or {}
     local defs = P.visible(C.defs(), achv)
     local got, total, byCat = P.counts(defs, achv)
     y = b:header(x, y, x + w, getText("IGUI_MQ_UI_Achievements"),
@@ -241,7 +245,7 @@ function P.layout(page)
     local n = 0
     for _, a in ipairs(defs.achievements) do
         if page.cat == "all" or (a.cat or "other") == page.cat then
-            local m = P.model(a, achv[a.id], C.records ~= nil and (C.statRow(a.stat) or {}) or nil)
+            local m = P.model(a, achv[a.id], C.records ~= nil and (C.statRow(a.stat) or {}) or nil, off[a.id])
             if P.passes(page.filter, a, m) then
                 n = n + 1
                 y = card(b, page, x, y, w, a, m)

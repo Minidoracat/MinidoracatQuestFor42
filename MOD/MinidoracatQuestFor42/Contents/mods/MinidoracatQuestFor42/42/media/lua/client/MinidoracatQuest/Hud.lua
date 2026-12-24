@@ -140,7 +140,8 @@ function H.rows(state, defs, now)
             local a = aid ~= nil and defs.achById[aid] or nil
             if a ~= nil then
                 local t = type(trk[aid]) == "table" and trk[aid] or {}
-                local m = Q.PageAchievements.model(a, tonumber(t.t) or achv[aid] or 0, { life = t.v, total = t.v })
+                -- off 0: the server already took a revoke off trk (Sync.trk)
+                local m = Q.PageAchievements.model(a, tonumber(t.t) or achv[aid] or 0, { life = t.v, total = t.v }, 0)
                 if not m.maxed and m.nextTier ~= nil then
                     out[#out + 1] = { id = id, tag = getText("IGUI_MQ_UI_HudAch"),
                         name = D.achName(a) .. " " .. D.tierName(m.nextTier), prog = m.value or 0, target = m.target or 0,

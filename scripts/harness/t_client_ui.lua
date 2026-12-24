@@ -1286,5 +1286,6 @@ return function(T)
     local yw, yn = weekdayY(7 * (lw + 8) + 400), weekdayY(math.floor(7 * lw * 0.7))
     check(yw[1] ~= nil and yw[1] == yw[2] and yn[1] ~= nil and yn[2] > yn[1] and yn[3] == yn[1],
         "weekday labels: one line when the columns fit them, every second one a line lower when squeezed")
+    dofile("scripts/harness/t_client_achv.lua")(T)   -- boots its own world on these fakes
     MinidoracatUI = nil
 end

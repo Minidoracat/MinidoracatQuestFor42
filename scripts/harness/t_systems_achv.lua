@@ -1,0 +1,233 @@
+-- Systems slice, issue #7 on a dedicated server: a lowered threshold reaches the players who stay online (once, and
+-- nobody else is told), and what a character brings along at its first login. The cards are in t_client_achv.lua.
+return function(T)
+    local check = T.check
+    local DAY = 86400000
+    local KILLS = "zombie.kills.improvised"
+
+    local function boot()
+        local Q = T.boot({ sandbox = { AdminRoles = "admin" } })
+        T.now = Q.Clock.weekResetMs(T.now) + 60000
+        local s = Q.Store.root().season
+        s.startMs, s.endMs = Q.Clock.dayStartMs(T.now), nil
+        T.tick(2)
+        return Q
+    end
+    local function join(o)
+        local p = T.player(o)
+        T.cmd(p, "hello")
+        return p, MinidoracatQuest.Store.account(o.name, false)
+    end
+    local function push(stat, n, user)   -- one per-minute ceiling a minute, like real play
+        local Q = MinidoracatQuest
+        local ceil = Q.Stats.def(stat).ceil
+        while n > 0 do
+            local step = math.min(n, ceil)
+            Q.Stats.add(user or "alice", stat, step)
+            n = n - step
+            T.advance(61000)
+        end
+    end
+    local function lower(boss, id, tiers)
+        T.advance(700)
+        local r = T.cmd(boss, "admin", { op = "cfg.apply", summary = "t", changes = MinidoracatQuest.Util.encode(
+            { { op = "set", path = "achievements." .. id .. ".tiers", value = tiers } }) })
+        return r ~= nil and r.ok == true
+    end
+    local function minute() T.advance(60000) T.tick(2) end      -- every online player is polled once
+    local function settle() T.advance(3000) T.tick(2) end       -- the merged toasts go out
+    local function notices(p, kind)
+        local n = 0
+        for _, t in ipairs(T.sentTo(p, "toast")) do if t.kind == kind then n = n + 1 end end
+        return n
+    end
+    local function points(acc) return { acc.points.season, acc.points.total, acc.points.balance } end
+    local function gained(acc, was)
+        local now = points(acc)
+        return now[1] - was[1], now[2] - was[2], now[3] - was[3]
+    end
+
+    -- alice at 800 improvised kills (tier II of 25/250/1000/5000/12500), bob and the admin online
+    local function scene()
+        local Q = boot()
+        local boss = join{ name = "boss", admin = true }
+        local bob = join{ name = "bob" }
+        local alice, acc = join{ name = "alice", hours = 0 }
+        push(KILLS, 800)
+        minute()
+        settle()
+        T.clearOutbox()
+        return Q, boss, bob, alice, acc
+    end
+
+    T.section("issue #7: a lowered threshold reaches the players online")
+    do
+        local Q, boss, bob, alice, acc = scene()
+        local was = points(acc)
+        check(acc.achv.kills_improvised == 2, "alice is at tier II with 800 kills")
+        check(lower(boss, "kills_improvised", { 25, 250, 500, 5000, 12500 }) and acc.achv.kills_improvised == 2,
+            "the admin lowers tier III to 500")
+        minute()
+        settle()
+        local s, t, b = gained(acc, was)
+        check(acc.achv.kills_improvised == 3 and s == 30 and t == 30 and b == 30,
+            "within a minute she has tier III and its 30 points (" .. s .. "/" .. t .. "/" .. b .. ")")
+        check(notices(alice, "achv") == 1 and notices(alice, "broadcast") == 0 and notices(bob, "broadcast") == 0
+            and notices(boss, "broadcast") == 0, "only she is told")
+        for _ = 1, 5 do minute() end
+        settle()
+        s, t, b = gained(acc, was)
+        check(s == 30 and t == 30 and b == 30 and notices(alice, "achv") == 1, "five more minutes pay nothing again")
+
+        -- a kill between the change and the next poll sets the catch-up off instead: still nobody else's news
+        Q, boss, bob, alice, acc = scene()
+        lower(boss, "kills_improvised", { 25, 250, 500, 801, 12500 })
+        push(KILLS, 1)
+        settle()
+        local cast = {}
+        for _, x in ipairs(T.sentTo(bob, "toast")) do if x.kind == "broadcast" then cast[#cast + 1] = x.tier end end
+        check(acc.achv.kills_improvised == 4 and #cast == 1 and cast[1] == 4,
+            "a kill at 800: the tier already met is quiet, the one this kill reaches (801) is announced")
+
+        Q, boss, bob, alice, acc = scene()
+        push(KILLS, 200)
+        settle()
+        check(acc.achv.kills_improvised == 3 and notices(bob, "broadcast") == 1, "played to tier III: everyone is told")
+    end
+
+    T.section("issue #7: achv_tiers unlocked by a catch-up")
+    do
+        -- one tier short of achv_tiers III (150)
+        local function nearly(acc)
+            acc.total["achv.tiers"], acc.season["achv.tiers"], acc.achv.achv_tiers = 149, 149, 2
+        end
+        local Q, boss, bob, alice, acc = scene()
+        nearly(acc)
+        lower(boss, "kills_improvised", { 25, 250, 500, 5000, 12500 })
+        minute()
+        settle()
+        check(acc.achv.achv_tiers == 3 and notices(bob, "broadcast") == 0, "online: the tier it unlocks in turn is quiet too")
+
+        Q, boss, bob, alice, acc = scene()
+        nearly(acc)
+        lower(boss, "kills_improvised", { 25, 250, 500, 5000, 12500 })
+        T.cmd(alice, "hello")
+        settle()
+        check(acc.achv.kills_improvised == 3 and acc.achv.achv_tiers == 3 and notices(bob, "broadcast") == 0,
+            "at login: quiet as well")
+
+        Q, boss, bob, alice, acc = scene()
+        nearly(acc)
+        push("zombie.kills.axe", 25)   -- tier I, below broadcast.minTier
+        settle()
+        check(acc.achv.achv_tiers == 3 and notices(bob, "broadcast") == 1, "reached by playing: announced as before")
+    end
+
+    T.section("issue #7: a stat at its ceiling, the tracker panel, players the poll leaves alone")
+    do
+        local Q = boot()
+        local boss = join{ name = "boss", admin = true }
+        local alice, acc = join{ name = "alice", hours = 0 }
+        alice.perks[Perks.Axe] = 9
+        minute()
+        check(acc.total["level.Axe"] == 9 and acc.achv.skill_axe == 4, "axe level 9: tier IV")
+        lower(boss, "skill_axe", { 2, 4, 6, 8, 9 })
+        minute()
+        check(acc.achv.skill_axe == 5, "tier V lowered to 9: no level left to gain, no new login needed")
+
+        Q, boss, _, alice, acc = scene()
+        T.cmd(alice, "pin", { id = "a:kills_improvised", on = true })
+        T.cmd(alice, "track", { on = true })   -- the tracker panel only: she never opened the window
+        lower(boss, "kills_improvised", { 25, 250, 500, 5000, 12500 })
+        settle()   -- the settings change itself sends a full state
+        T.clearOutbox(alice)
+        minute()
+        settle()
+        local d = T.lastOf(alice, "delta")
+        check(T.lastOf(alice, "state") == nil and d ~= nil and d.trk ~= nil and d.trk.kills_improvised.t == 3
+            and d.trk.kills_improvised.v == 800, "the tracker panel hears of it with the window closed")
+        T.die(alice)
+        check(Q.Sync.dirtyMap.alice ~= nil and Q.Sync.dirtyMap.alice.trk, "a death refreshes the tracker (one-life progress)")
+
+        local function held(name, set)
+            local _, b, _, a, ac = scene()
+            lower(b, "kills_improvised", { 25, 250, 500, 5000, 12500 })
+            set(a, ac)
+            minute()
+            check(ac.achv.kills_improvised == 2, name .. ": the poll changes nothing")
+        end
+        held("read-only save", function() MinidoracatQuest.Store.readOnly = true end)
+        held("not imported yet", function(_, ac) ac.imported = nil end)
+        held("dead", function(a) a.dead = true end)
+    end
+
+    T.section("issue #7: a revoked tier is not handed back; state.achvOff and trk")
+    do
+        local _, boss, _, alice, acc = scene()
+        push(KILLS, 2200)   -- 3000: tier III
+        T.cmd(alice, "pin", { id = "a:kills_improvised", on = true })
+        T.cmd(alice, "watch", { on = true })
+        T.advance(700)
+        local r = T.cmd(boss, "admin", { op = "achv.revoke", user = "alice", achId = "kills_improvised", tier = 2, reason = "t" })
+        local was = points(acc)
+        for _ = 1, 3 do minute() end
+        local s, t, b = gained(acc, was)
+        check(r ~= nil and r.ok and acc.achv.kills_improvised == 2 and s == 0 and t == 0 and b == 0,
+            "revoked to tier II: three polls later still tier II, no points")
+        T.cmd(alice, "watch", { on = true })
+        local st = T.lastOf(alice, "state")
+        check(st.achvOff ~= nil and st.achvOff.kills_improvised == 2750 and st.trk.kills_improvised.v == 250,
+            "the state carries what was taken off (2750); trk is the rest (250)")
+        push(KILLS, 749)
+        check(acc.achv.kills_improvised == 2, "749 more: not yet")
+        push(KILLS, 1)
+        check(acc.achv.kills_improvised == 3, "750 more: tier III again")
+    end
+
+    T.section("issue #7: one-life achievements, first login of an old character")
+    do
+        local Q = boot()
+        local boss = join{ name = "boss", admin = true }
+        local alice, acc = join{ name = "alice", hours = 50 * 24 }
+        minute()
+        check(acc.achv.life_days == 2, "50 days: tier II (30)")
+        T.die(alice)
+        T.disconnect(alice)
+        alice = join{ name = "alice", hours = 5 * 24 }
+        minute()
+        check(acc.life["life.days"] == 5 and acc.total["life.days"] == 50, "a new character on day 5")
+        lower(boss, "life_days", { 7, 30, 40, 365, 730 })
+        minute()
+        check(acc.achv.life_days == 3, "tier III lowered to 40: the earlier life of 50 days still counts")
+
+        local old, oa = join{ name = "oldie", hours = 40 * 24, kills = 5 }
+        T.cmd(old, "records", {})
+        local row
+        for _, x in ipairs(T.lastOf(old, "records").rows) do if x.stat == "life.days" then row = x end end
+        check(row ~= nil and row.life == 40 and row.total == 40, "a 40-day character's first login: this life reads 40 at once")
+        check(oa.achv.h_pacifist == nil and oa.total["pacifist.days"] == nil, "with kills: no days without killing")
+    end
+
+    T.section("issue #7: Pacifist at the first login pays no exchangeable points")
+    do
+        local Q = boot()
+        local bob = join{ name = "bob" }
+        local vet, acc = join{ name = "vet", hours = 10 * 24 }
+        for _ = 1, 2 do minute() end
+        settle()
+        check(acc.achv.h_pacifist == 1 and acc.titles.h_pacifist == true, "10 days, no kills: unlocked with its title")
+        check(acc.points.season == 0 and acc.points.balance == 0 and acc.points.total >= 30,
+            "the points are lifetime only (" .. acc.points.season .. "/" .. acc.points.total .. "/" .. acc.points.balance .. ")")
+        check(notices(vet, "achv") == 0 and notices(bob, "broadcast") == 0, "and nobody is told, like the rest of the import")
+
+        local young, ya = join{ name = "young", hours = 5 * 24 }
+        minute()
+        local was = points(ya)
+        young.hours = 7 * 24
+        minute()
+        local lifeI = Q.Achievements.get("life_days").pts[1]
+        local s, _, b = gained(ya, was)
+        check(ya.achv.h_pacifist == 1 and s == 30 + lifeI and b == 30 + lifeI,
+            "joined on day 5, day 7 reached by playing: season and balance as before")
+    end
+end

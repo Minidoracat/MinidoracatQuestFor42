@@ -122,9 +122,16 @@ return function(T)
         settle()
         check(acc.achv.achv_tiers == 3 and notices(bob, "broadcast") == 1, "reached by playing: announced as before")
 
+        local function told(who)
+            local cast = {}
+            for _, x in ipairs(T.sentTo(who, "toast")) do
+                if x.kind == "broadcast" then cast[#cast + 1] = x.id .. ":" .. x.tier end
+            end
+            return table.concat(cast, " ")
+        end
         -- one kill brings a tier already met (I, lowered to 20) and one it reaches (II, 25), both below broadcast.minTier:
-        -- achv_tiers III is news only when the played one is the 150th
-        local function mixed(count, ceiling)
+        -- achv_tiers III is news only when the played one is the 150th. sum: achv.tiers after it (the two and achv_tiers III)
+        local function mixed(count, ceiling, sum)
             Q = boot()
             boss, bob = join{ name = "boss", admin = true }, join{ name = "bob" }
             alice, acc = join{ name = "alice", hours = 0 }
@@ -135,20 +142,47 @@ return function(T)
             if ceiling ~= nil then Q.Config.get().ceilings["achv.tiers"] = ceiling end
             settle()
             T.clearOutbox()
+            local was = points(acc)
             push(KILLS, 1)
+            minute()
             settle()
-            local cast = {}
-            for _, x in ipairs(T.sentTo(bob, "toast")) do
-                if x.kind == "broadcast" then cast[#cast + 1] = x.id .. ":" .. x.tier end
-            end
-            return acc.achv.kills_improvised, acc.achv.achv_tiers, table.concat(cast, " ")
+            local s, t, b = gained(acc, was)
+            local kp, due = Q.Achievements.get("kills_improvised").pts, Q.Achievements.get("achv_tiers").pts[3]
+            due = due + kp[1] + kp[2]
+            check(s == due and t == due and b == due and acc.total["achv.tiers"] == sum and acc.season["achv.tiers"] == sum,
+                count .. " before: each tier paid once (" .. s .. "/" .. t .. "/" .. b .. " of " .. due .. "), "
+                .. acc.total["achv.tiers"] .. " tiers counted")
+            return acc.achv.kills_improvised, acc.achv.achv_tiers, told(bob)
         end
-        local k, a, cast = mixed(149, nil)
+        local k, a, cast = mixed(149, nil, 152)
         check(k == 2 and a == 3 and cast == "", "149 before: the caught-up tier is the 150th, nobody else is told (" .. cast .. ")")
-        k, a, cast = mixed(148, nil)
+        k, a, cast = mixed(148, nil, 151)
         check(k == 2 and a == 3 and cast == "achv_tiers:3", "148 before: the played one is the 150th, announced (" .. cast .. ")")
-        k, a, cast = mixed(149, 1)
+        k, a, cast = mixed(149, 1, 150)
         check(k == 2 and a == 3 and cast == "", "149 before, a ceiling of 1 a minute: quiet (" .. cast .. ")")
+
+        -- the same over two achievements of one stat: zombie_kills I and h_extinction already met, zombie_kills II played
+        local function across(count)
+            Q = boot()
+            boss, bob = join{ name = "boss", admin = true }, join{ name = "bob" }
+            alice, acc = join{ name = "alice", hours = 0 }
+            push("zombie.kills", 99)
+            minute()   -- the poll is done: the kill below comes before the next one
+            lower(boss, "zombie_kills", { 90, 100, 1000, 5000, 12500 })
+            lower(boss, "h_extinction", { 99 })
+            acc.total["achv.tiers"], acc.season["achv.tiers"], acc.achv.achv_tiers = count, count, 2
+            settle()
+            T.clearOutbox()
+            push("zombie.kills", 1)
+            settle()
+            check(acc.achv.zombie_kills == 2 and acc.achv.h_extinction == 1 and acc.achv.achv_tiers == 3,
+                count .. " before, two achievements of one stat: all unlocked")
+            return told(bob)
+        end
+        cast = across(148)
+        check(cast == "", "the two caught-up ones reach 150: quiet (" .. cast .. ")")
+        cast = across(147)
+        check(cast == "achv_tiers:3", "the played one is the 150th: announced (" .. cast .. ")")
     end
 
     T.section("issue #7: a stat at its ceiling, the tracker panel, players the poll leaves alone")
@@ -187,6 +221,18 @@ return function(T)
         held("read-only save", function() MinidoracatQuest.Store.readOnly = true end)
         held("not imported yet", function(_, ac) ac.imported = nil end)
         held("dead", function(a) a.dead = true end)
+
+        Q, boss, bob, alice, acc = scene()
+        lower(boss, "kills_improvised", { 25, 250, 500, 5000, 12500 })
+        local was, start = Q.Util.encode({ acc.achv, acc.points, acc.titles or {} }), points(acc)
+        Q.Store.readOnly = true
+        T.cmd(alice, "hello")
+        check(Q.Util.encode({ acc.achv, acc.points, acc.titles or {} }) == was, "read-only save: a login catches nothing up")
+        Q.Store.readOnly = false
+        for _ = 1, 2 do T.cmd(alice, "hello") end
+        local s, t, b = gained(acc, start)
+        local due = Q.Achievements.get("kills_improvised").pts[3]
+        check(acc.achv.kills_improvised == 3 and s == due and t == due and b == due, "writable again: tier III, paid once")
     end
 
     T.section("issue #7: a revoked tier is not handed back; state.achvOff and trk")
@@ -204,8 +250,9 @@ return function(T)
             "revoked to tier II: three polls later still tier II, no points")
         T.cmd(alice, "watch", { on = true })
         local st = T.lastOf(alice, "state")
-        check(st.achvOff ~= nil and st.achvOff.kills_improvised == 2750 and st.trk.kills_improvised.v == 3000,
-            "the state carries what was taken off (2750); trk stays the count (3000), as an older client reads it")
+        check(st.achvOff ~= nil and st.achvOff.kills_improvised == 2750 and st.trk.kills_improvised.v == 3000
+            and st.trk.kills_improvised.off == 2750,
+            "the state carries what was taken off (2750); trk.v stays the count (3000), as an older client reads it")
         push(KILLS, 749)
         check(acc.achv.kills_improvised == 2, "749 more: not yet")
         push(KILLS, 1)

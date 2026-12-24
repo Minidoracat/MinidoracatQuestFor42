@@ -124,7 +124,6 @@ function H.rows(state, defs, now)
     out[#out + 1] = H.contractRow(state, now)
     local trk = type(state.trk) == "table" and state.trk or {}
     local achv = type(state.achv) == "table" and state.achv or {}
-    local off = type(state.achvOff) == "table" and state.achvOff or {}
     for _, id in ipairs(type(state.pins) == "table" and state.pins or {}) do
         local kind, n = string.match(tostring(id), "^([dw])(%d)$")
         if kind ~= nil then
@@ -141,7 +140,7 @@ function H.rows(state, defs, now)
             local a = aid ~= nil and defs.achById[aid] or nil
             if a ~= nil then
                 local t = type(trk[aid]) == "table" and trk[aid] or {}
-                local m = Q.PageAchievements.model(a, tonumber(t.t) or achv[aid] or 0, { life = t.v, total = t.v }, off[aid])
+                local m = Q.PageAchievements.model(a, tonumber(t.t) or achv[aid] or 0, { life = t.v, total = t.v }, t.off)
                 if not m.maxed and m.nextTier ~= nil then
                     out[#out + 1] = { id = id, tag = getText("IGUI_MQ_UI_HudAch"),
                         name = D.achName(a) .. " " .. D.tierName(m.nextTier), prog = m.value or 0, target = m.target or 0,

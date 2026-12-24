@@ -352,7 +352,7 @@ achievements[i] = { id = "zombie_kills", cat = "combat", stat = "zombie.kills",
 - 屍潮類 3 個（設計稿 r12）：`horde_wins`（`horde.wins`，3／10／25／50／125）、`horde_kills`（`horde.kills`，25／100／300／800／2000）、`horde_mvp`（`horde.mvp`，1／3／8／20／50）。
 - 隱藏成就 17 個；`h_horde`（統計 `horde.wins` ≥ 1，帶同名稱號）是第一次參與成功的屍潮（§5.10）。
 - 設定裡的 `pts` 比 `tiers` 短（4 級時代只改過積分的覆寫）時，缺的那幾級用內建積分補（`Catalog.fillPts`，伺服器、客戶端與管理面板同一規則）；`tiers` 只寫 4 個的覆寫照樣有效，那項成就就是 4 級。
-- 補發已達到的等級：`hello` 在匯入之後、`Trackers.pollPlayer` 每分鐘的最後，對整份清單跑一次 `Achievements.evaluate(acc, user, { noBroadcast = true })`，補上新預設或調低的門檻已經給的等級；積分照一般成就發（本季、累計、餘額），通知本人、不發全服通知。只往上補，已拿的等級不重算，所以不會重發。每分鐘那一次是服主 2026-12-24 選的（issue #7）：線上的人不用重登。補發連帶解鎖的 `achv_tiers` 也不發全服通知；調低後、下一次輪詢前統計剛好又前進時，這次前進之前就達到的等級一樣算補發，只有這次才跨過的門檻照常公告；連帶的 `achv.tiers` 也分成補發、實玩兩次加，補發那次解鎖的不公告。存檔唯讀時 `evaluate` 與 `Import.baseline` 都不動帳號。
+- 補發已達到的等級：`hello` 在匯入之後、`Trackers.pollPlayer` 每分鐘的最後，對整份清單跑一次 `Achievements.evaluate(acc, user, { noBroadcast = true })`，補上新預設或調低的門檻已經給的等級；積分照一般成就發（本季、累計、餘額），通知本人、不發全服通知。只往上補，已拿的等級不重算，所以不會重發。每分鐘那一次是服主 2026-12-24 選的（issue #7）：線上的人不用重登。補發連帶解鎖的 `achv_tiers` 也不發全服通知；調低後、下一次輪詢前統計剛好又前進時，這次前進之前就達到的等級一樣算補發，只有這次才跨過的門檻照常公告：`onStat` 對這筆統計的所有成就先用前進前的值跑一趟（不公告），再用現在的值跑一趟，連帶的 `achv.tiers` 也因此分成兩次。存檔唯讀時 `evaluate` 與 `Import.baseline` 都不動帳號。
 - 稱號補發（issue #4，服主 2026-12-19）：接著跑 `Achievements.backfillTitles(acc)`，替 `1..acc.achv[id]` 每一級補發事後才設的稱號（管理面板改 `titles`）：不加積分、不通知、不廣播，`titleSrc` 照記 `a:<achId>:<tier>`。該級已有 `titleSrc` 紀錄（服主改過文字）、或那一級的 `defTitles` 已擁有而沒有紀錄（`titleSrc` 之前發的）就算發過，不發第二個；被撤銷的級數在 `acc.achv` 之上，不補；停用的成就、設定已經沒有的級數（`tiers` 縮短後）不補；存檔唯讀（schema 比程式新）時不補。限制：`titleSrc` 之前發的自訂文字稱號沒有紀錄，服主再改名時會補新名。
 - 圖示 `media/ui/MinidoracatQuest/ach/<icon>.png`（128×128、透明底、只畫主體；等級框由 UI 畫）。缺檔時退回 UI 框架圖示或文字。
 - 新增等級的預設：門檻＝上一級 ×2.5（取整到 2 位有效數字），積分＝上一級 ×1.5（取整到 10）。
@@ -434,7 +434,7 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 - `Net.toUser(user, cmd, payload)`：送給在線、身分通過的該帳號。`Net.broadcast(cmd, payload)`：送給所有身分通過的在線玩家。
 - `Sync.state(user, acc, player)` → `state` payload（§6.3），管理權取決於該次收件者的角色，未讀數來自帳戶。`Sync.dirty(user, part)`：part ∈ `day`、`week`、`goal`、`points`、`achv`、`streak`、`newbie`、`trk`、`pins`、`hordes`、`contracts`、`all`；`user = nil` 標給所有開著視窗或追蹤面板的人。`contracts` 和 `hordes` 一樣走 `delta`，開著視窗與只開追蹤面板的人都收。
 - `Sync.tick(now)`：每秒最多一輪，一輪只走一次在線名單。開著視窗（`watch`）的人收 `delta`，`delta` 帶不了的部分改送完整 `state`；只開追蹤面板（`track`）的人只收追蹤中的進度：有追蹤那一格的 `day`／`week`、`trk`、`pins`，以及 `hordes`（追蹤面板的屍潮列）與 `contracts`（追蹤面板的合約列）（`all`、`events` 仍送完整 `state`）；兩者都沒有的人只收 `unseen`。
-- 追蹤：`Sync.track(user, on)`、`Sync.pin(acc, user, id, on)` → ok, code（加入時檢查 `Sync.pinValid`：今天／本週還在進行的格、還有下一級的非隱藏成就；滿 5 個回 `TOO_MANY_PINS`；拿掉一律成功）、`Sync.unpin(acc, user, id, prefix)`（換日 `"d"`、換週 `"w"` 用 prefix 一次清掉；`Quests.swap` 清掉那一格；`Achievements.unlock` 到最高級清掉該成就）。`Sync.trk(acc)` → `{ [achId] = { t, v } }`：追蹤中成就的已解鎖等級與數值（scope `life` 取這條命，其餘取累計；原值，客戶端和成就卡片一樣自己扣 `state.achvOff`，舊客戶端照原樣顯示）。`Achievements.unlock` 與 `Stats.resetLife` 也標 `trk`。`Stats.listen("track")` 只在變動的統計屬於追蹤中的成就時標 `trk`（`Sync.pinStats`，熱路徑只查表）。
+- 追蹤：`Sync.track(user, on)`、`Sync.pin(acc, user, id, on)` → ok, code（加入時檢查 `Sync.pinValid`：今天／本週還在進行的格、還有下一級的非隱藏成就；滿 5 個回 `TOO_MANY_PINS`；拿掉一律成功）、`Sync.unpin(acc, user, id, prefix)`（換日 `"d"`、換週 `"w"` 用 prefix 一次清掉；`Quests.swap` 清掉那一格；`Achievements.unlock` 到最高級清掉該成就）。`Sync.trk(acc)` → `{ [achId] = { t, v, off } }`：追蹤中成就的已解鎖等級、數值（scope `life` 取這條命，其餘取累計；原值，舊客戶端照原樣顯示）與收回扣的量（`acc.achvOff`，沒有就是 nil；客戶端顯示「v－off」。只開追蹤面板的人收不到新的 `state.achvOff`，所以跟著 `trk` 走）。`Sync.track(user, true)` 會標 `pins`：面板關著時漏掉的變動下一輪補一份。`Achievements.unlock` 與 `Stats.resetLife` 也標 `trk`。`Stats.listen("track")` 只在變動的統計屬於追蹤中的成就時標 `trk`（`Sync.pinStats`，熱路徑只查表）。
 - 稱號：`Sync.titles()` → `map, colors`：在線玩家 `{ [user] = titleId }` 與其中顏色還沒到期的 `{ [user] = { c, cu } }`；`Sync.titleChanged(user, acc)` 對所有人廣播 `titles { u, t, c, cu }`（`c`／`cu` 只在顏色還沒到期時帶；`hello`、`title` 指令、`titleColor` 指令、`Achievements.revoke` 拿掉戴著的稱號時）。到期時伺服器不另外推，客戶端照伺服器時鐘換回金色。
 - `Sync.toast(user, t)`：t＝`{ kind, … }`（§6.3），2 秒內同一人的 `achv` 合併。`Sync.broadcastToast(t, achiever)`：全服通知，每位成就者每分鐘最多 1 則；成就者匿名時，一般玩家收到的那份沒有 `titleId`（頭上與聊天的稱號會認出是誰），管理員那份帶 `a` 與 `titleId`。
 - `Sync.catalogChanged()`：設定改了以後對在線玩家廣播 `catalog`。
@@ -630,7 +630,7 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
   streak = { days, graceUsed, shield（手上的保護 0／1）, shieldLeft（這週還能買幾次）, week = { 7 個 "done" | "grace" | "shield" | "miss" | "" }, today = 1..7（週一＝1，`Clock.weekday`；客戶端金圈標示）, next = { days, pts } | nil },
   newbie = { steps = { … 5 個 bool }, pts } | nil,
   achv = { [achId] = tier }, titles = { titleId… }, titleAt = { [titleId] = ms } | nil, titleSrc = { [titleId] = src } | nil, title, prefs = { … }, anon,
-  achvOff = { [achId] = n } | nil,              -- §3.2；成就卡片顯示「records 的值－n」，追蹤面板顯示「trk 的 v－n」。舊伺服器沒有這一欄，照原值顯示。`achv` 或 `achvOff` 和上一份 state 不同、或換了角色，手上（和還在路上）的 records 就算過期：視窗開著時由 `Client.onTick` 再問一次，離上一次至少 1 秒（伺服器冷卻 `COOLDOWN_MS` 內的查詢會被丟掉）；關著時下次開頁再問
+  achvOff = { [achId] = n } | nil,              -- §3.2；成就卡片顯示「records 的值－n」，追蹤面板用 `trk` 自己帶的 `off`。舊伺服器沒有這兩欄，照原值顯示。`achv` 或 `achvOff` 和上一份 state 不同、或換了角色，手上（和還在路上）的 records 就算過期：視窗開著時由 `Client.onTick` 再問一次，離上一次至少 1 秒（伺服器冷卻 `COOLDOWN_MS` 內的查詢會被丟掉；換頁、按重新整理也一樣，由 `Client.requestRecords` 統一擋）；關著時下次開頁再問
   season = { no, startMs, endsAt, state },
   exchange = { available, enabled, rate, perDay, used, min, queued, hist },   -- hist：排隊中的（新的在前，at＝申請時間）接著 ex.log，合計最多 10 筆；兌換頁的「兌換紀錄」
   events = { { name, theme, mult, endsAt } },
@@ -644,7 +644,7 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
   contracts = { on, perDay, today, returnPct, bonusPct, sharePct, joinMin, minSize, maxSize, tpls, open, mine },   -- 小隊合約（§5.11 provider）
   spendSeq,                                     -- 花費請求要帶的序號（§5.10 會扣積分的指令）；delta 與 records 也帶，但只標明屬於哪一份 state，客戶端不拿來更新這一欄
   unseen,
-  pins = { … }, trk = { [achId] = { t, v } } }     -- 追蹤面板（§5.6）
+  pins = { … }, trk = { [achId] = { t, v, off } } }     -- 追蹤面板（§5.6）
 ```
 
 - `delta`：`{ day = { [i] = { prog, state, ptsNow } }, week = { [i] = { prog, state, ptsNow } }, goal = { progress, reached }, points = { … }, unseen, trk = { … }, pins = { … }, hordes = { on, cur, last }, contracts = { … 同 state }, spendSeq }`（`spendSeq`＝它屬於哪一份 state，見 §6.1），只帶有變的欄位（`ptsNow` 只在完成時帶 `got`；活動開始或結束時 `Quests.watchEvents` 讓開著視窗的人收到完整 `state`）。只開追蹤面板的人不收 `goal`、`points`；`hordes`、`contracts` 兩種人都收（合約進度只標隊員）。

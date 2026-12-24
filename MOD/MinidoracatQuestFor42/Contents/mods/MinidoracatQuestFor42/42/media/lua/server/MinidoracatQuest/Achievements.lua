@@ -132,12 +132,8 @@ local function broadcastable(cfg, d, tier)
     return tier >= min or (#d.tiers < min and tier == #d.tiers)
 end
 
--- had: what the player had counted before this change. A tier at or below it is a catch-up (a lowered threshold, a new
--- default): only the player hears of it, whatever sets it off (issue #7)
-local function unlock(acc, user, d, from, to, quiet, cfg, had)
-    local old = 0   -- how many of these tiers are a catch-up
+local function unlock(acc, user, d, from, to, cfg, quiet, noBroadcast)
     for t = from + 1, to do
-        if d.tiers[t] <= had then old = old + 1 end
         local pts = d.pts[t] or 0
         if pts > 0 then MQ.Points.award(acc, user, pts, quiet and "import" or "achv", d.id .. ":" .. t) end
         local title = d.titles[t]
@@ -146,7 +142,7 @@ local function unlock(acc, user, d, from, to, quiet, cfg, had)
             acc.unseen = (acc.unseen or 0) + 1
             MQ.EventLog.write("achv", user, { id = d.id, tier = t, pts = pts })
             MQ.Sync.toast(user, { kind = "achv", id = d.id, tier = t, pts = pts })
-            if d.tiers[t] > had and broadcastable(cfg, d, t) then
+            if not noBroadcast and broadcastable(cfg, d, t) then
                 MQ.Sync.broadcastToast({ kind = "broadcast", who = not acc.anon and user or nil, id = d.id, tier = t,
                     titleId = title }, user)
             end
@@ -162,15 +158,14 @@ local function unlock(acc, user, d, from, to, quiet, cfg, had)
         for _, n in pairs(acc.achv) do total = total + n end
         MQ.Stats.seed(acc, user, A.TIER_STAT, total)
     elseif MQ.Stats.def(A.TIER_STAT) then
-        -- the count can unlock achv_tiers in turn: what the caught-up tiers alone unlock is no server-wide news either
-        if old > 0 then MQ.Stats.add(user, A.TIER_STAT, old, { noBroadcast = true }) end
-        if to - from > old then MQ.Stats.add(user, A.TIER_STAT, to - from - old) end
+        -- the count can unlock achv_tiers in turn: what a catch-up unlocks is no server-wide news either
+        MQ.Stats.add(user, A.TIER_STAT, to - from, { noBroadcast = noBroadcast })
     end
 end
 
 -- opts = { stat = id (only that stat's achievements), quiet = true (import: lifetime points only),
---   noBroadcast = true (catch-up at login and in the minute poll: tiers a new default or a lowered threshold already
---   gives; toast only), delta = how much the stat just rose (tiers met before the rise are a catch-up too) }
+--   noBroadcast = true (catch-up: tiers a new default or a lowered threshold already gives; toast only),
+--   less = n (count this much less: the value before the rise that is being handled) }
 function A.evaluate(acc, user, opts)
     if MQ.Store.readOnly then return 0 end   -- Points.award pays nothing then: the tier would be lost without its points
     opts = opts or {}
@@ -178,17 +173,17 @@ function A.evaluate(acc, user, opts)
     if opts.stat then list = byStat[opts.stat] end
     if not list then return 0 end
     local cfg = MQ.Config.get()
-    local off = acc.achvOff or {}
+    local off, less = acc.achvOff or {}, opts.less or 0
     local n = 0
     for _, d in ipairs(list) do
         local cur = acc.achv[d.id] or 0
         local nextT = d.tiers[cur + 1]
         if nextT then
-            local v = (acc.total[d.stat] or 0) - (off[d.id] or 0)
+            local v = (acc.total[d.stat] or 0) - (off[d.id] or 0) - less
             if v >= nextT then
                 local to = cur
                 while d.tiers[to + 1] and v >= d.tiers[to + 1] do to = to + 1 end
-                unlock(acc, user, d, cur, to, opts.quiet, cfg, opts.noBroadcast and v or v - (opts.delta or v))
+                unlock(acc, user, d, cur, to, cfg, opts.quiet, opts.noBroadcast)
                 n = n + to - cur
             end
         end
@@ -197,8 +192,11 @@ function A.evaluate(acc, user, opts)
 end
 
 function A.onStat(acc, user, stat, delta, opts)
-    A.evaluate(acc, user, { stat = stat, delta = delta, quiet = opts and opts.quiet,
-        noBroadcast = opts and opts.noBroadcast })
+    local quiet, noBroadcast = opts and opts.quiet, opts and opts.noBroadcast
+    -- what every achievement of this stat had met before the rise goes first, as a catch-up (issue #7): one pass over
+    -- all of them, or a played tier of the first could take achv_tiers past a threshold the catch-ups alone reach
+    if not quiet and not noBroadcast then A.evaluate(acc, user, { stat = stat, less = delta, noBroadcast = true }) end
+    A.evaluate(acc, user, { stat = stat, quiet = quiet, noBroadcast = noBroadcast })
 end
 
 -- A title set on a tier after the player reached it (admin panel; issue #4, owner 2026-12-19): hello grants it quietly,

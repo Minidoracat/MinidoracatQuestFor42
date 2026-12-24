@@ -445,12 +445,16 @@ end
 
 -- ===== records (my records table, achievement progress) =====
 -- C.recordsStale: a state newer than the last request changed what the cards count with (H.state, onCreatePlayer), so
--- neither the rows here nor a reply still on its way fit it
+-- neither the rows here nor a reply still on its way fit it. They are asked for again, clear of the server's cooldown
+-- (it drops a query that comes too soon); until then the mark stays and onTick asks while the window is open.
 function C.requestRecords(force)
     local now = getTimestampMs()
     if C.recordsSentAt ~= nil then return end
-    if not force and not C.recordsStale and C.records ~= nil and C.recordsAt ~= nil
-        and now - C.recordsAt < C.RECORDS_TTL_MS then return end
+    if C.recordsStale then
+        if now - (C.recordsAskedAt or 0) < 1000 then return end
+    elseif not force and C.records ~= nil and C.recordsAt ~= nil and now - C.recordsAt < C.RECORDS_TTL_MS then
+        return
+    end
     C.recordsSentAt, C.recordsAskedAt, C.recordsError = now, now, nil
     if C.send("records", {}) == nil then
         C.recordsSentAt = nil
@@ -484,14 +488,6 @@ local function recordsTimeout(now)
     if C.recordsSentAt ~= nil and now - C.recordsSentAt >= C.RECORDS_TIMEOUT_MS then
         C.recordsSentAt, C.recordsError = nil, "NO_REPLY"
         C.emit("records")
-    end
-end
-
--- stale rows on screen are asked for again, clear of the server's cooldown (it drops a query that comes too soon)
-local function refreshRecords(now)
-    if C.recordsStale and C.recordsSentAt == nil and now - (C.recordsAskedAt or 0) >= 1000
-        and Q.Window ~= nil and Q.Window.visible() then
-        C.requestRecords(true)
     end
 end
 
@@ -859,7 +855,7 @@ function C.onTick()
     C.pumpBoard(now)
     boardTimeouts(now)
     recordsTimeout(now)
-    refreshRecords(now)
+    if C.recordsStale and Q.Window ~= nil and Q.Window.visible() then C.requestRecords(false) end
 end
 
 -- first hello waits for the first OnTick after OnGameStart (MP: sending inside OnGameStart takes the

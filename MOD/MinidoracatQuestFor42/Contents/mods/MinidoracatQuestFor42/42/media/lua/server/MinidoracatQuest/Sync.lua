@@ -136,6 +136,7 @@ end
 function Y.track(user, on)
     Y.trackers[user] = on and true or nil
     Y.refreshPinStats(user, Q.Store.account(user, false))
+    if on then Y.dirty(user, "pins") end   -- what changed while the panel was off was sent to nobody
 end
 
 -- today's / this week's active quest slot, or an achievement with a tier left (hidden ones stay secret)
@@ -197,7 +198,8 @@ local function pinned(acc, prefix)
 end
 
 -- { [achId] = { t = unlocked tier, v = value } } for the pinned achievements; the value is what the
--- achievements page shows (this life for scope "life", else the lifetime total); the client takes state.achvOff off both
+-- achievements page shows (this life for scope "life", else the lifetime total); off: what the client takes off it
+-- (acc.achvOff). It comes along because a player with only the tracker panel on gets no new state.achvOff.
 function Y.trk(acc)
     local out = {}
     for _, id in ipairs(acc.pins or {}) do
@@ -205,7 +207,7 @@ function Y.trk(acc)
         local d = aid and achDef(aid) or nil
         if d ~= nil then
             local scope = (d.scope == "life" and acc.life or acc.total) or {}
-            out[aid] = { t = acc.achv[aid] or 0, v = scope[d.stat] or 0 }
+            out[aid] = { t = acc.achv[aid] or 0, v = scope[d.stat] or 0, off = acc.achvOff and acc.achvOff[aid] or nil }
         end
     end
     return out

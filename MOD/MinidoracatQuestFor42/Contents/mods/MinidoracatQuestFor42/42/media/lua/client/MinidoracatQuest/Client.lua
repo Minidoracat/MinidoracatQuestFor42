@@ -444,15 +444,18 @@ function C.onBoard(p)
 end
 
 -- ===== records (my records table, achievement progress) =====
--- C.recordsStale: a state newer than the last request changed what the cards count with (H.state, onCreatePlayer), so
--- neither the rows here nor a reply still on its way fit it. They are asked for again, clear of the server's cooldown
--- (it drops a query that comes too soon); until then the mark stays and onTick asks while the window is open.
+-- C.recordsStale: neither the rows here nor a reply still on its way will do: a state newer than the last request
+-- changed what the cards count with (H.state, onCreatePlayer), or a page wants new ones (force). They are asked for
+-- again, clear of the server's cooldown (it drops a query that comes too soon); until then the mark stays and onTick
+-- asks while the window is open.
 function C.requestRecords(force)
     local now = getTimestampMs()
+    if force then C.recordsStale = true end
     if C.recordsSentAt ~= nil then return end
-    if C.recordsStale then
-        if now - (C.recordsAskedAt or 0) < 1000 then return end
-    elseif not force and C.records ~= nil and C.recordsAt ~= nil and now - C.recordsAt < C.RECORDS_TTL_MS then
+    if not C.recordsStale and C.records ~= nil and C.recordsAt ~= nil and now - C.recordsAt < C.RECORDS_TTL_MS then return end
+    local since = now - (C.recordsAskedAt or 0)
+    if since >= 0 and since < 1000 then   -- below 0: the system clock was set back
+        C.recordsStale = true
         return
     end
     C.recordsSentAt, C.recordsAskedAt, C.recordsError = now, now, nil

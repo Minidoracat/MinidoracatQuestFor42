@@ -141,6 +141,32 @@ return function(T)
     settle()
     check(row("kills_improvised").prog == 251, "one more: 251")
 
+    -- the rest of what the panel shows: the quests pinned on it, their points while an event runs
+    T.section("issue #7: quests move while neither the window nor the tracker panel is open")
+    boot()
+    T.cmd(p, "pin", { id = "d1", on = true })
+    T.cmd(p, "pin", { id = "w1", on = true })
+    settle()
+    local function quest(id)
+        for _, r in ipairs(MQ.Hud.rows(C.state, C.defs())) do if r.id == id then return r end end
+        return {}
+    end
+    local d1, w1, pts = quest("d1").prog, quest("w1").prog, quest("d1").pts
+    MQ.Window.close()
+    MQ.Hud.setShown(false)
+    settle()
+    acc.day.quests[1].prog, acc.week.quests[1].prog = d1 + 1, w1 + 2
+    MQ.Sync.dirty("solo", "day")
+    MQ.Sync.dirty("solo", "week")
+    check(MQ.Quests.addEvent("Double", "all", 2, T.now - 1000, T.now + 86400000, T.now, "solo") == true, "a double points event starts")
+    settle()
+    check(quest("d1").prog == d1 and quest("d1").pts == pts, "both off: nothing is sent")
+    MQ.Hud.setShown(true)
+    settle()
+    check(quest("d1").prog == d1 + 1 and quest("w1").prog == w1 + 2 and quest("d1").pts == 2 * pts,
+        "the panel back on: daily, weekly and the doubled points at once (" .. tostring(quest("d1").prog) .. ", "
+        .. tostring(quest("w1").prog) .. ", " .. tostring(quest("d1").pts) .. ")")
+
     -- MP: the reply to a request from before the revoke comes after the state that carries it
     T.section("issue #7: a revoke while the totals are on their way (multiplayer)")
     do
@@ -190,6 +216,30 @@ return function(T)
         MQ.Window.open("achievements")
         T.tick(1)
         check(asked() == before + 2, "opened again within the 30 s the totals are kept: asked anew, a tier came in between")
+
+        -- a page that always asks, right after a reply: the server would drop it, and 5 s later the page would show an error
+        rows(3000)
+        T.advance(100)
+        MQ.Window.select("records")
+        T.tick(1)
+        check(asked() == before + 2 and C.recordsSentAt == nil, "another tab 100 ms after the reply: not asked within the cooldown")
+        T.advance(900)
+        T.tick(1)
+        check(asked() == before + 3, "asked once the second is over")
+        C.requestRecords(true)   -- a horde or a contract ended while that one is on its way
+        check(asked() == before + 3, "one request at a time")
+        rows(3000)
+        T.advance(1000)
+        T.tick(1)
+        check(asked() == before + 4, "the reply is from before it ended: asked again")
+        rows(3000)
+        T.advance(6000)
+        T.tick(5)
+        check(asked() == before + 4 and C.recordsError == nil, "then quiet, no error")
+        C.recordsAskedAt = T.now + 3600000
+        C.requestRecords(true)
+        check(asked() == before + 5, "the system clock set back an hour: asked all the same")
+        rows(3000)
     end
 
     -- Random play, admin edits, deaths and logins: after the next poll every card is the server's number, and no card

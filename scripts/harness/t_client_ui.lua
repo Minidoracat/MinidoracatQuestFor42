@@ -778,6 +778,7 @@ return function(T)
     C.state.hordes = { on = true, cur = { id = 10, name = "Gas", x = 10620, y = 9810, state = "announced", kinds = {}, startMs = now + 600000 },
         last = { id = 11, name = "Gas", state = "success", endedAt = now - 60000, spawned = 4, killed = 4, mine = 0 } }
     C.recordsSentAt = nil
+    T.advance(1000)   -- clear of the request the page made when it opened
     MQ.PageHordes.layout(hp)
     check(drew(hp, "IGUI_MQ_Horde_Title_soon|Gas") and not drew(hp, "IGUI_MQ_UI_HordesNone"), "a warned horde: the daily page banner on top")
     check(C.recordsSentAt ~= nil, "a result newer than the list: the records are asked again")

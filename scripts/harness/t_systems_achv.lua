@@ -183,6 +183,42 @@ return function(T)
         check(cast == "", "the two caught-up ones reach 150: quiet (" .. cast .. ")")
         cast = across(147)
         check(cast == "achv_tiers:3", "the played one is the 150th: announced (" .. cast .. ")")
+
+        -- achv_tiers itself lowered: its caught-up tier III counts in achv.tiers too, and must not take the played one along
+        local function collector(count)
+            Q = boot()
+            boss, bob = join{ name = "boss", admin = true }, join{ name = "bob" }
+            alice, acc = join{ name = "alice", hours = 0 }
+            minute()   -- the poll is done: the kills below come before the next one
+            acc.total["achv.tiers"], acc.season["achv.tiers"], acc.achv.achv_tiers = count, count, 2
+            lower(boss, "achv_tiers", { 10, 50, 140, 150, 450 })
+            settle()
+            T.clearOutbox()
+            push("zombie.kills.axe", 25)   -- one tier, below broadcast.minTier
+            settle()
+            return acc.achv.achv_tiers, acc.total["achv.tiers"], told(bob)
+        end
+        local tier, sum
+        tier, sum, cast = collector(148)
+        check(tier == 4 and sum == 151 and cast == "achv_tiers:4",
+            "148 before, tier III lowered to 140: III is quiet, IV reached by playing (150) is announced (" .. cast .. ")")
+        tier, sum, cast = collector(147)
+        check(tier == 3 and sum == 149 and cast == "", "147 before: only the caught-up III, quiet (" .. cast .. ")")
+
+        -- a second achievement of achv.tiers, met by the same played tier: the first one's unlock must not make it a catch-up
+        Q, boss, bob, alice, acc = scene()
+        nearly(acc)
+        T.advance(700)
+        local r = T.cmd(boss, "admin", { op = "cfg.apply", summary = "t", changes = Q.Util.encode({ { op = "set", path = "custom.twin",
+            value = { name = "Twin", cat = "quest", stat = "achv.tiers", tiers = { 150 }, pts = { 10 } } } }) })
+        Q.Config.get().broadcast.perMinute = 5
+        settle()
+        T.clearOutbox()
+        push("zombie.kills.axe", 25)
+        settle()
+        cast = told(bob)
+        check(r ~= nil and r.ok and acc.achv["c:twin"] == 1 and string.find(cast, "achv_tiers:3", 1, true) ~= nil
+            and string.find(cast, "c:twin:1", 1, true) ~= nil, "two achievements of achv.tiers: both announced (" .. cast .. ")")
     end
 
     T.section("issue #7: a stat at its ceiling, the tracker panel, players the poll leaves alone")

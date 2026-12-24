@@ -132,7 +132,7 @@ local function broadcastable(cfg, d, tier)
     return tier >= min or (#d.tiers < min and tier == #d.tiers)
 end
 
-local function unlock(acc, user, d, from, to, cfg, quiet, noBroadcast)
+local function unlock(acc, user, d, from, to, cfg, quiet, noBroadcast, rise)
     for t = from + 1, to do
         local pts = d.pts[t] or 0
         if pts > 0 then MQ.Points.award(acc, user, pts, quiet and "import" or "achv", d.id .. ":" .. t) end
@@ -159,13 +159,14 @@ local function unlock(acc, user, d, from, to, cfg, quiet, noBroadcast)
         MQ.Stats.seed(acc, user, A.TIER_STAT, total)
     elseif MQ.Stats.def(A.TIER_STAT) then
         -- the count can unlock achv_tiers in turn: what a catch-up unlocks is no server-wide news either
-        MQ.Stats.add(user, A.TIER_STAT, to - from, { noBroadcast = noBroadcast })
+        MQ.Stats.add(user, A.TIER_STAT, to - from, { noBroadcast = noBroadcast, rise = d.stat == A.TIER_STAT and rise or nil })
     end
 end
 
 -- opts = { stat = id (only that stat's achievements), quiet = true (import: lifetime points only),
 --   noBroadcast = true (catch-up: tiers a new default or a lowered threshold already gives; toast only),
---   less = n (count this much less: the value before the rise that is being handled) }
+--   less = n (count this much less: the value before the rise that is being handled),
+--   rise = n (played, still being handled: goes along to the count of tiers an unlock adds to) }
 function A.evaluate(acc, user, opts)
     if MQ.Store.readOnly then return 0 end   -- Points.award pays nothing then: the tier would be lost without its points
     opts = opts or {}
@@ -183,7 +184,7 @@ function A.evaluate(acc, user, opts)
             if v >= nextT then
                 local to = cur
                 while d.tiers[to + 1] and v >= d.tiers[to + 1] do to = to + 1 end
-                unlock(acc, user, d, cur, to, cfg, opts.quiet, opts.noBroadcast)
+                unlock(acc, user, d, cur, to, cfg, opts.quiet, opts.noBroadcast, opts.rise)
                 n = n + to - cur
             end
         end
@@ -193,10 +194,16 @@ end
 
 function A.onStat(acc, user, stat, delta, opts)
     local quiet, noBroadcast = opts and opts.quiet, opts and opts.noBroadcast
+    -- a tier of achv_tiers counts in achv.tiers itself, so this runs again inside its own unlock: rise is what was
+    -- played further out, and a catch-up in here must not take that in (its tier would come without the notice)
+    local rise = opts and opts.rise or 0
     -- what every achievement of this stat had met before the rise goes first, as a catch-up (issue #7): one pass over
     -- all of them, or a played tier of the first could take achv_tiers past a threshold the catch-ups alone reach
-    if not quiet and not noBroadcast then A.evaluate(acc, user, { stat = stat, less = delta, noBroadcast = true }) end
-    A.evaluate(acc, user, { stat = stat, quiet = quiet, noBroadcast = noBroadcast })
+    if not quiet and not noBroadcast then
+        rise = rise + delta
+        A.evaluate(acc, user, { stat = stat, less = rise, rise = rise, noBroadcast = true })
+    end
+    A.evaluate(acc, user, { stat = stat, quiet = quiet, noBroadcast = noBroadcast, less = noBroadcast and rise or 0, rise = rise })
 end
 
 -- A title set on a tier after the player reached it (admin panel; issue #4, owner 2026-12-19): hello grants it quietly,

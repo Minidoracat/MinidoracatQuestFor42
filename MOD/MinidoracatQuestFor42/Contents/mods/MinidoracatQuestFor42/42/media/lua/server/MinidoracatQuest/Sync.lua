@@ -136,7 +136,7 @@ end
 function Y.track(user, on)
     Y.trackers[user] = on and true or nil
     Y.refreshPinStats(user, Q.Store.account(user, false))
-    if on then Y.dirty(user, "pins") end   -- what changed while the panel was off was sent to nobody
+    if on then Y.dirty(user, "all") end   -- what changed while the panel was off was sent to nobody
 end
 
 -- today's / this week's active quest slot, or an achievement with a tier left (hidden ones stay secret)

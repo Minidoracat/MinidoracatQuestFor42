@@ -1184,6 +1184,17 @@ return function(T)
         local first = T.sentTo(b, "state")[1]
         T.check(first ~= nil and first.day.quests[1] ~= nil and #first.pins == 0,
             "the first state already goes without yesterday's pin: today's first quest was never tracked")
+        local dayPart, kept = Q.Sync.providers.day, { acc.titles, acc.titleAt, acc.titleSrc }
+        acc.titles, acc.titleAt, acc.titleSrc = {}, nil, nil
+        Q.Sync.providers.day = function(...)   -- a day covered by the grace can reach a streak milestone with a title
+            Q.Store.grantTitle(acc, "newday", "streak:7")
+            return dayPart(...)
+        end
+        first = Q.Sync.state("bob", acc, b)
+        Q.Sync.providers.day = dayPart
+        acc.titles, acc.titleAt, acc.titleSrc = kept[1], kept[2], kept[3]
+        T.check(first.titles[1] == "newday" and first.titleAt ~= nil and first.titleSrc.newday == "streak:7",
+            "a title the new day brings is in that same state")
 
         -- worn titles: the map at login, every change to everyone
         local worn = nil

@@ -49,20 +49,12 @@ end
 function Y.state(user, acc, player)
     local K = Q.Clock
     local now = K.now()
-    local titles = {}
-    for id, on in pairs(acc.titles or {}) do if on then titles[#titles + 1] = id end end
-    U.sort(titles, function(a, b) return a < b end)
     local st = {
         v = 1, user = user, admin = player ~= nil and Q.Server ~= nil and Q.Server.isAdmin(player), now = now,
         dayKey = K.dayKey(now), resetAt = K.nextResetMs(now), weekKey = K.weekKey(now), weekResetAt = K.weekResetMs(now),
-        achv = acc.achv, achvOff = acc.achvOff,   -- achvOff: what revokes took off the totals (Achievements.revoke)
-        titles = titles, titleAt = acc.titleAt, titleSrc = acc.titleSrc, title = acc.title, prefs = acc.prefs,
-        anon = acc.anon == true,
-        spent = acc.spent or {},   -- last 10 point-sink entries, newest first (Points.pay / unpay mark "all")
-        titleColor = acc.titleColor,   -- { c, untilMs } of a rented title colour (Shop.titleColor)
-        -- what a spend request must name (Server.onClientCommand); only in the full state, with the screen it is for
-        spendSeq = acc.spendSeq or 0,
     }
+    -- the parts before the rest of the account: day and week start a new list when it is due (Quests.ensure), which
+    -- drops the pins of the old one and can pay points and give a title
     for _, part in ipairs(Y.PARTS) do
         local fn = Y.providers[part]
         if fn then
@@ -71,8 +63,16 @@ function Y.state(user, acc, player)
             else Q.Audit.throttled("PROVIDER|" .. part, 60000, "INTERNAL", { detail = part .. ": " .. tostring(v) }, now) end
         end
     end
-    -- after the parts: day and week start a new list when it is due (Quests.ensure), which drops the pins of the old
-    -- one and can pay points
+    local titles = {}
+    for id, on in pairs(acc.titles or {}) do if on then titles[#titles + 1] = id end end
+    U.sort(titles, function(a, b) return a < b end)
+    st.titles, st.titleAt, st.titleSrc, st.title = titles, acc.titleAt, acc.titleSrc, acc.title
+    st.titleColor = acc.titleColor   -- { c, untilMs } of a rented title colour (Shop.titleColor)
+    st.achv, st.achvOff = acc.achv, acc.achvOff   -- achvOff: what revokes took off the totals (Achievements.revoke)
+    st.prefs, st.anon = acc.prefs, acc.anon == true
+    st.spent = acc.spent or {}   -- last 10 point-sink entries, newest first (Points.pay / unpay mark "all")
+    -- what a spend request must name (Server.onClientCommand); only in the full state, with the screen it is for
+    st.spendSeq = acc.spendSeq or 0
     st.points = { season = acc.points.season, total = acc.points.total, balance = acc.points.balance }
     st.unseen, st.pins, st.trk = acc.unseen or 0, acc.pins or {}, Y.trk(acc)
     return st

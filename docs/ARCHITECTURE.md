@@ -630,7 +630,7 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
   streak = { days, graceUsed, shield（手上的保護 0／1）, shieldLeft（這週還能買幾次）, week = { 7 個 "done" | "grace" | "shield" | "miss" | "" }, today = 1..7（週一＝1，`Clock.weekday`；客戶端金圈標示）, next = { days, pts } | nil },
   newbie = { steps = { … 5 個 bool }, pts } | nil,
   achv = { [achId] = tier }, titles = { titleId… }, titleAt = { [titleId] = ms } | nil, titleSrc = { [titleId] = src } | nil, title, prefs = { … }, anon,
-  achvOff = { [achId] = n } | nil,              -- §3.2；成就卡片顯示「records 的值－n」，追蹤面板用 `trk` 自己帶的 `off`。舊伺服器沒有這兩欄，照原值顯示。`achv` 或 `achvOff` 和上一份 state 不同、或換了角色，手上（和還在路上）的 records 就算過期；換到一定要新資料的頁、按重新整理、屍潮或合約剛結束也一樣（`requestRecords(true)`）。離上次詢問和上次回覆都至少 1 秒才再問（伺服器冷卻 `COOLDOWN_MS` 內的查詢會被丟掉），由 `Client.requestRecords` 統一擋，還不能問時記著，視窗開著由 `Client.onTick` 補問；關著時下次開頁再問
+  achvOff = { [achId] = n } | nil,              -- §3.2；成就卡片顯示「records 的值－n」，追蹤面板用 `trk` 自己帶的 `off`。舊伺服器沒有這兩欄，照原值顯示。`achv` 或 `achvOff` 和上一份 state 不同、或換了角色，手上（和還在路上）的 records 就算過期；換到一定要新資料的頁、按重新整理、屍潮或合約剛結束也一樣（`requestRecords(true)`）。離上次詢問和上次回覆（含失敗的、太舊而不用的）都至少 1 秒才再問（伺服器冷卻 `COOLDOWN_MS` 內的查詢會被丟掉）；逾時後已經再問、前一筆的回覆卻先到時，1 秒後多問一次（後一筆可能撞上冷卻而沒有回覆），由 `Client.requestRecords` 統一擋，還不能問時記著，視窗開著由 `Client.onTick` 補問；關著時下次開頁再問
   season = { no, startMs, endsAt, state },
   exchange = { available, enabled, rate, perDay, used, min, queued, hist },   -- hist：排隊中的（新的在前，at＝申請時間）接著 ex.log，合計最多 10 筆；兌換頁的「兌換紀錄」
   events = { { name, theme, mult, endsAt } },

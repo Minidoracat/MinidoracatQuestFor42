@@ -194,8 +194,18 @@ return function(T)
             lower(boss, "achv_tiers", { 10, 50, 140, 150, 450 })
             settle()
             T.clearOutbox()
+            for _, list in ipairs({ acc.day.quests, acc.week.quests }) do   -- only the achievements may pay
+                for _, q in pairs(list) do q.state = "done" end
+            end
+            local was = points(acc)
             push("zombie.kills.axe", 25)   -- one tier, below broadcast.minTier
+            minute()   -- and a poll after it pays nothing more
             settle()
+            local s, t, b = gained(acc, was)
+            local due, d = Q.Achievements.get("kills_axe").pts[1], Q.Achievements.get("achv_tiers")
+            for i = 3, acc.achv.achv_tiers do due = due + d.pts[i] end
+            check(s == due and t == due and b == due, count .. " before: each tier paid once (" .. s .. "/" .. t .. "/" .. b
+                .. " of " .. due .. ")")
             return acc.achv.achv_tiers, acc.total["achv.tiers"], told(bob)
         end
         local tier, sum

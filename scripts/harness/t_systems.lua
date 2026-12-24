@@ -1159,6 +1159,32 @@ return function(T)
         Q.Quests.ensure(acc, "bob", T.now)
         T.check(#acc.pins == 0, "the weekly reset drops the weekly pins")
 
+        -- the panel comes back on after a daily reset that nothing else noticed
+        cmd(b, "track", { on = false })
+        T.check(cmd(b, "pin", { id = "d1", on = true }).ok, "today's first quest pinned")
+        T.now = Q.Clock.nextResetMs(T.now) + 60000
+        T.tick(1)
+        T.clearOutbox(b)
+        local was = Q.Util.encode({ acc.day, acc.week, acc.streak or {}, acc.pins, acc.points })
+        Q.Store.readOnly = true
+        cmd(b, "track", { on = true })
+        T.advance(1000)
+        T.tick(1)
+        Q.Store.readOnly = false
+        T.check(T.lastOf(b, "delta") ~= nil and T.lastOf(b, "state") == nil
+            and Q.Util.encode({ acc.day, acc.week, acc.streak or {}, acc.pins, acc.points }) == was,
+            "read-only save: the panel gets its pins, the account stays as it is")
+        cmd(b, "track", { on = false })
+        T.advance(1000)
+        T.tick(1)
+        T.clearOutbox(b)
+        cmd(b, "track", { on = true })
+        T.advance(1000)
+        T.tick(1)
+        local first = T.sentTo(b, "state")[1]
+        T.check(first ~= nil and first.day.quests[1] ~= nil and #first.pins == 0,
+            "the first state already goes without yesterday's pin: today's first quest was never tracked")
+
         -- worn titles: the map at login, every change to everyone
         local worn = nil
         for t = 1, #zk.tiers do worn = zk.titles[t] or worn end

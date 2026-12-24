@@ -446,8 +446,9 @@ end
 -- ===== records (my records table, achievement progress) =====
 -- C.recordsStale: neither the rows here nor a reply still on its way will do: a state newer than the last request
 -- changed what the cards count with (H.state, onCreatePlayer), or a page wants new ones (force). They are asked for
--- again, clear of the server's cooldown (it drops a query that comes too soon); until then the mark stays and onTick
--- asks while the window is open.
+-- again, clear of the server's cooldown (it drops a query that comes too soon): a second after the last request and
+-- after its reply, which can have reached the server late. Until then the mark stays and onTick asks while the window
+-- is open.
 function C.requestRecords(force)
     local now = getTimestampMs()
     if force then C.recordsStale = true end
@@ -458,12 +459,12 @@ function C.requestRecords(force)
         C.recordsStale = true
         return
     end
-    C.recordsSentAt, C.recordsAskedAt, C.recordsError = now, now, nil
-    if C.send("records", {}) == nil then
-        C.recordsSentAt = nil
+    -- the mark goes before the send: single player gets the reply inside it, and what that brings can set it again
+    C.recordsSentAt, C.recordsAskedAt, C.recordsError, C.recordsStale = now, now, nil, nil
+    if C.send("records", {}) == nil then   -- no player yet
+        C.recordsSentAt, C.recordsStale = nil, true
         return
     end
-    C.recordsStale = nil
     C.emit("records")
 end
 
@@ -792,7 +793,12 @@ end
 function H.board(p) C.onBoard(p) end
 
 function H.records(p)
-    C.records, C.recordsAt, C.recordsSentAt, C.recordsError = p, getTimestampMs(), nil, nil
+    -- packets come in any order: the reply to a request given up on (NO_REPLY) must not replace a newer one
+    local seq = tonumber(string.match(tostring(p.requestId), "(%d+)$")) or C.seq
+    if seq < (C.recordsSeq or 0) then return end
+    local now = getTimestampMs()
+    C.recordsSeq, C.recordsAskedAt = seq, now
+    C.records, C.recordsAt, C.recordsSentAt, C.recordsError = p, now, nil, nil
     local by = {}
     for _, r in ipairs(type(p.rows) == "table" and p.rows or {}) do
         if type(r) == "table" and r.stat ~= nil then by[r.stat] = r end

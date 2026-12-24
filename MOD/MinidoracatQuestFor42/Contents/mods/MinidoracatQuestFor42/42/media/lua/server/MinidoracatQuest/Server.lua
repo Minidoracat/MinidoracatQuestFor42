@@ -482,6 +482,7 @@ S.define("records", { kind = "query", run = function(ctx)
     local hordes = Q.Hordes ~= nil and Q.Hordes.recent(ctx.user, Q.Hordes.RECENT) or nil
     Q.Net.send(ctx.player, "records", { rows = rows, points = { season = p.season, total = p.total, balance = p.balance },
         spendSeq = acc.spendSeq or 0,   -- the client takes the points only into the state of this spendSeq
+        requestId = ctx.requestId,      -- the client tells an old reply that comes late by it
         hordes = hordes,
         -- the Squad contracts page: this player's last contracts (Contracts.recent)
         contracts = Q.Contracts ~= nil and Q.Contracts.recent(ctx.user) or nil })

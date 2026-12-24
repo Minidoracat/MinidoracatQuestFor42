@@ -167,6 +167,27 @@ return function(T)
         "the panel back on: daily, weekly and the doubled points at once (" .. tostring(quest("d1").prog) .. ", "
         .. tostring(quest("w1").prog) .. ", " .. tostring(quest("d1").pts) .. ")")
 
+    -- single player answers inside the send: what that reply sets off can already want newer rows
+    T.section("issue #7: records wanted again from inside their own reply (single player)")
+    settle()
+    local replies, again = 0, true
+    C.on("records", "t", function(r)
+        if r == nil then return end
+        replies = replies + 1
+        if again then
+            again = false
+            C.requestRecords(true)
+        end
+    end)
+    MQ.Window.open("achievements")
+    settle()
+    replies, again = 0, true
+    C.requestRecords(true)
+    check(replies == 1 and C.recordsStale == true, "the mark set inside the reply stays")
+    settle()
+    check(replies == 2 and not C.recordsStale, "asked once more, then quiet (" .. replies .. ")")
+    C.on("records", "t", nil)
+
     -- MP: the reply to a request from before the revoke comes after the state that carries it
     T.section("issue #7: a revoke while the totals are on their way (multiplayer)")
     do
@@ -239,7 +260,53 @@ return function(T)
         C.recordsAskedAt = T.now + 3600000
         C.requestRecords(true)
         check(asked() == before + 5, "the system clock set back an hour: asked all the same")
+
+        -- the server ran that one late: a second after the request can still be within its cooldown
+        T.advance(880)
+        C.requestRecords(true)
+        T.advance(20)
         rows(3000)
+        T.advance(100)
+        T.tick(1)
+        check(asked() == before + 5, "a second after the request, 100 ms after its reply: not yet")
+        T.advance(900)
+        T.tick(1)
+        check(asked() == before + 6, "a second after the reply: asked")
+
+        -- given up on, asked again, and then the replies come in the wrong order
+        local function reply(m, n)
+            push("records", { requestId = m.args.requestId, rows = { { stat = KILLS, season = n, life = n, total = n } } })
+        end
+        local function last()
+            for i = #T.clientSent, 1, -1 do if T.clientSent[i].command == "records" then return T.clientSent[i] end end
+        end
+        local a = last()
+        C.requestRecords(true)
+        T.advance(5000)
+        T.tick(1)
+        local b = last()
+        check(asked() == before + 7 and b.args.requestId ~= a.args.requestId, "no reply for 5 s: asked again")
+        reply(b, 3002)
+        reply(a, 3001)
+        check(C.statRow(KILLS).total == 3002, "the older reply comes last: the newer rows stay")
+        T.advance(1000)
+        C.requestRecords(true)
+        T.advance(5000)
+        T.tick(1)
+        check(C.recordsError == "NO_REPLY", "no reply, nothing marked: the page says so")
+        reply(last(), 3003)
+        check(C.recordsError == nil and C.statRow(KILLS).total == 3003, "its reply after all: taken")
+
+        -- no player at that moment (loading, respawn)
+        local get = getSpecificPlayer
+        T.advance(1000)
+        getSpecificPlayer = function() return nil end
+        C.requestRecords(true)
+        getSpecificPlayer = get
+        local n = asked()
+        T.advance(1000)
+        T.tick(1)
+        check(asked() == n + 1, "no player yet: asked once there is one")
     end
 
     -- Random play, admin edits, deaths and logins: after the next poll every card is the server's number, and no card

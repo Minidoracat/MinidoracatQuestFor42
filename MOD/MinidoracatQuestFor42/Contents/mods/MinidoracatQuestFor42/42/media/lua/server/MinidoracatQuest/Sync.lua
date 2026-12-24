@@ -55,11 +55,9 @@ function Y.state(user, acc, player)
     local st = {
         v = 1, user = user, admin = player ~= nil and Q.Server ~= nil and Q.Server.isAdmin(player), now = now,
         dayKey = K.dayKey(now), resetAt = K.nextResetMs(now), weekKey = K.weekKey(now), weekResetAt = K.weekResetMs(now),
-        points = { season = acc.points.season, total = acc.points.total, balance = acc.points.balance },
         achv = acc.achv, achvOff = acc.achvOff,   -- achvOff: what revokes took off the totals (Achievements.revoke)
         titles = titles, titleAt = acc.titleAt, titleSrc = acc.titleSrc, title = acc.title, prefs = acc.prefs,
         anon = acc.anon == true,
-        unseen = acc.unseen or 0, pins = acc.pins or {}, trk = Y.trk(acc),
         spent = acc.spent or {},   -- last 10 point-sink entries, newest first (Points.pay / unpay mark "all")
         titleColor = acc.titleColor,   -- { c, untilMs } of a rented title colour (Shop.titleColor)
         -- what a spend request must name (Server.onClientCommand); only in the full state, with the screen it is for
@@ -73,6 +71,10 @@ function Y.state(user, acc, player)
             else Q.Audit.throttled("PROVIDER|" .. part, 60000, "INTERNAL", { detail = part .. ": " .. tostring(v) }, now) end
         end
     end
+    -- after the parts: day and week start a new list when it is due (Quests.ensure), which drops the pins of the old
+    -- one and can pay points
+    st.points = { season = acc.points.season, total = acc.points.total, balance = acc.points.balance }
+    st.unseen, st.pins, st.trk = acc.unseen or 0, acc.pins or {}, Y.trk(acc)
     return st
 end
 
@@ -136,7 +138,9 @@ end
 function Y.track(user, on)
     Y.trackers[user] = on and true or nil
     Y.refreshPinStats(user, Q.Store.account(user, false))
-    if on then Y.dirty(user, "all") end   -- what changed while the panel was off was sent to nobody
+    -- what changed while the panel was off was sent to nobody. A read-only save gets the pins only: the full state
+    -- would start a new day in the account (Quests.ensure)
+    if on then Y.dirty(user, Q.Store.readOnly and "pins" or "all") end
 end
 
 -- today's / this week's active quest slot, or an achievement with a tier left (hidden ones stay secret)

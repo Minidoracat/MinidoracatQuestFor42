@@ -166,7 +166,7 @@ end
 -- opts = { stat = id (only that stat's achievements), quiet = true (import: lifetime points only),
 --   noBroadcast = true (catch-up: tiers a new default or a lowered threshold already gives; toast only),
 --   less = n (count this much less: the value before the rise that is being handled),
---   rise = n (played, still being handled: goes along to the count of tiers an unlock adds to) }
+--   rise = n (played, still being handled; an unlock hands it on only when stat is the count of tiers itself) }
 function A.evaluate(acc, user, opts)
     if MQ.Store.readOnly then return 0 end   -- Points.award pays nothing then: the tier would be lost without its points
     opts = opts or {}

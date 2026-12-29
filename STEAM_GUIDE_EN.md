@@ -585,7 +585,7 @@ The four tabs after the divider: Players, Report, Balance, History.
 [*] [b]Per-minute limits[/b]: "Per-minute limits..." at the bottom of the page lists the stats that have one (1-1,000,000); changes go into pending changes like any other. Personal bests have no such limit.
 [*] [b]Look up an account[/b]: press View on a row, or type the account.
 [*] [b]Revoke achievements[/b]: down to a chosen tier, or all of it; titles from the removed tiers are taken back too.
-[*] [b]Points a revoke takes[/b]: what those tiers are worth now comes off the season and all-time points (never below 0), not the balance. Tiers unlocked while "Achievement points do not count toward season rank" was on take nothing off the season. Progress starts again from the threshold of the tier that is kept, and the player's Achievements page and tracker panel show it that way. On a one-life achievement the days taken off stay off for later characters, so a new one starts at 0.
+[*] [b]Points a revoke takes[/b]: what those tiers are worth now comes off the season and all-time points (never below 0), not the balance. Tiers kept out of the season by "Achievement points do not count toward season rank" take nothing off it (tiers imported at the first login are not among them). Progress starts again from the threshold of the tier that is kept, and the player's Achievements page and tracker panel show it that way. On a one-life achievement the days taken off stay off for later characters, so a new one starts at 0.
 [*] [b]Remove from or return to the leaderboards[/b]: data is kept. Revoking and removing require a reason and record who did it.
 [/list]
 [h3]Report[/h3]

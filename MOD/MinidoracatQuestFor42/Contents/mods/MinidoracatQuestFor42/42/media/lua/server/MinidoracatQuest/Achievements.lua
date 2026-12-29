@@ -132,10 +132,15 @@ local function broadcastable(cfg, d, tier)
     return tier >= min or (#d.tiers < min and tier == #d.tiers)
 end
 
+-- rules.achvNoRank (issue #8, owner 2026-12-30, off by default): the points of what is unlocked while it is on stay out
+-- of the season. acc.achvNoRank remembers those tiers for revoke, one number per achievement (tier t = 2^(t-1)).
 local function unlock(acc, user, d, from, to, cfg, quiet, noBroadcast, rise)
+    local noRank = not quiet and cfg.rules and cfg.rules.achvNoRank
     for t = from + 1, to do
         local pts = d.pts[t] or 0
-        if pts > 0 then MQ.Points.award(acc, user, pts, quiet and "import" or "achv", d.id .. ":" .. t) end
+        if pts > 0 then
+            MQ.Points.award(acc, user, pts, quiet and "import" or "achv", d.id .. ":" .. t, { noRank = noRank })
+        end
         local title = d.titles[t]
         if title then MQ.Store.grantTitle(acc, title, "a:" .. d.id .. ":" .. t) end
         if not quiet then
@@ -149,6 +154,10 @@ local function unlock(acc, user, d, from, to, cfg, quiet, noBroadcast, rise)
         end
     end
     acc.achv[d.id] = to
+    if noRank then
+        acc.achvNoRank = acc.achvNoRank or {}
+        acc.achvNoRank[d.id] = (acc.achvNoRank[d.id] or 0) % 2 ^ from + 2 ^ to - 2 ^ from   -- tiers from+1 .. to
+    end
     if to >= #d.tiers then MQ.Sync.unpin(acc, user, "a:" .. d.id) end   -- nothing left to track
     if not quiet and MQ.Report then MQ.Report.add("tiers", nil, to - from) end
     MQ.Sync.dirty(user, "achv")
@@ -234,10 +243,10 @@ function A.backfillTitles(acc)
 end
 
 -- Revoke down to toTier (0 = all); a switched-off achievement too (owner 2026-10-27). Titles of the removed tiers and
--- their points (season and lifetime; the balance may be spent already) go away; progress restarts from the toTier
--- threshold so the same stat value does not unlock it again. Titles go by titleSrc, so a title the admin renamed
--- after the grant goes as well; a title without a record (granted before titleSrc) goes by the configured id and
--- the definition's default id of the tier.
+-- their points go away (lifetime, and season but for the tiers in acc.achvNoRank, which never entered it; the balance
+-- may be spent already); progress restarts from the toTier threshold so the same stat value does not unlock it
+-- again. Titles go by titleSrc, so a title the admin renamed after the grant goes as well; a title without a record
+-- (granted before titleSrc) goes by the configured id and the definition's default id of the tier.
 function A.revoke(user, achId, toTier, reason, actor)
     local acc = MQ.Store.account(user, false)
     if not acc then return false, code("NOT_FOUND") end
@@ -246,12 +255,15 @@ function A.revoke(user, achId, toTier, reason, actor)
     local cur = acc.achv[achId] or 0
     if not d or cur == 0 then return false, code("NOT_FOUND") end
     if type(toTier) ~= "number" or toTier < 0 or toTier >= cur then return false, code("BAD_ARGS") end
-    local lost = 0
+    local lost, noRank = 0, 0   -- noRank: the part of lost that never entered the season
+    local marks = acc.achvNoRank and acc.achvNoRank[achId] or 0
     local worn = acc.title
     local src = acc.titleSrc or {}
     local gone, drop = {}, {}
     for t = toTier + 1, cur do
-        lost = lost + (d.pts[t] or 0)
+        local pts = d.pts[t] or 0
+        lost = lost + pts
+        if math.floor(marks / 2 ^ (t - 1)) % 2 == 1 then noRank = noRank + pts end
         gone["a:" .. achId .. ":" .. t] = true
         local set, def = d.titles[t], d.defTitles[t]
         if set ~= nil and src[set] == nil then drop[#drop + 1] = set end
@@ -268,14 +280,19 @@ function A.revoke(user, achId, toTier, reason, actor)
     end
     if acc.title ~= worn then MQ.Sync.titleChanged(user, acc) end
     local p = acc.points
-    p.season = math.max(0, p.season - lost)
+    p.season = math.max(0, p.season - (lost - noRank))
     p.total = math.max(0, p.total - lost)
+    if marks > 0 then
+        local kept = marks % 2 ^ toTier
+        acc.achvNoRank[achId] = kept > 0 and kept or nil
+    end
     acc.achv[achId] = toTier > 0 and toTier or nil
     acc.achvOff = acc.achvOff or {}
     acc.achvOff[achId] = math.max(0, (acc.total[d.stat] or 0) - (toTier > 0 and d.tiers[toTier] or 0))
     if MQ.Boards then MQ.Boards.dirty("@points") MQ.Boards.dirty(A.TIER_STAT) end
     MQ.Audit.add("revoke", actor, user, { id = achId, from = cur, to = toTier, reason = reason, pts = lost })
-    MQ.EventLog.write("revoke", user, { id = achId, from = cur, to = toTier, pts = lost, actor = actor })
+    MQ.EventLog.write("revoke", user, { id = achId, from = cur, to = toTier, pts = lost, noRank = noRank > 0 and noRank or nil,
+        actor = actor })
     MQ.Sync.dirty(user, "all")
     return true
 end

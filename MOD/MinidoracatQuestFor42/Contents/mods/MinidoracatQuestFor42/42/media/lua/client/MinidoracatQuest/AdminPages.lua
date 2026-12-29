@@ -672,6 +672,12 @@ local function layoutSeason(P, pg, F)
     F:text("wn", getText("IGUI_MQ_Admin_RewardsNote"), "textMuted")
     F:gap()
 
+    -- achievement points out of the season rank: off by default
+    F:head("nrh", getText("IGUI_MQ_Admin_RankHead"))
+    form(P, pg, F, { { "rules.achvNoRank", "bool" } }, nil)
+    F:text("nrn", getText("IGUI_MQ_Admin_AchvNoRankNote"), "textMuted", nil, nil, nil)
+    F:gap(nil)
+
     -- death wipe: off by default; the note lists everything it clears and everything it leaves
     F:head("dh", getText("IGUI_MQ_Admin_DeathHead"))
     form(P, pg, F, { { "rules.deathWipe", "bool" } })

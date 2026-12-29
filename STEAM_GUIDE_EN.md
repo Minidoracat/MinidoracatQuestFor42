@@ -402,6 +402,7 @@ A few players each stake points as a squad and meet a kill target together withi
 [table]
 [tr][th]Source or use[/th][th]Season[/th][th]All-time[/th][th]Balance[/th][/tr]
 [tr][td]Quests, achievements, streaks, server goal, newcomer quests, hordes, squad contract bonuses[/td][td]+[/td][td]+[/td][td]+[/td][/tr]
+[tr][td]Achievements, when the admin turned on "Achievement points do not count toward season rank"[/td][td]-[/td][td]+[/td][td]+[/td][/tr]
 [tr][td]Achievements imported when the mod was added mid-save[/td][td]-[/td][td]+[/td][td]-[/td][/tr]
 [tr][td]Season rewards[/td][td]-[/td][td]-[/td][td]+[/td][/tr]
 [tr][td]Exchanging for Survivor Coins[/td][td]-[/td][td]-[/td][td]minus[/td][/tr]
@@ -720,6 +721,7 @@ Example: the daily quest "Kill N zombies" (d_kill) gets a target of 30 to 60 and
 [list]
 [*] [b]Season rewards[/b]: on the "Season" tab, set the points for 1st, 2nd-3rd and 4th-10th place and for taking part, the points needed to take part, and whether first place on other boards gets a title.
 [*] [b]History[/b]: the last 12 seasons with dates, top 10 and first place on each board.
+[*] [b]Achievement points do not count toward season rank[/b] (off by default): when on, points from newly unlocked achievements still go to the balance (spendable and exchangeable) and still count toward all-time points and the All-time board, but not toward points earned this season: the rank on the season's overall board, the top 10 rewards and titles and the participation reward ignore them. It starts the moment it is applied: points already counted are not taken back, and turning it off does not add the ones left out. To keep a whole season fair, turn it on right after a new season starts. Other boards are not affected. While it is on, the season's overall board and the achievements page say so in one line.
 [*] [b]A death clears this season's results[/b] (off by default): when on, any death of a player's character (hordes included) sets that player's season stats and season points to zero at once: every season board counts them from 0, and the season rank and the participation reward only look at points earned after the death. Not touched: the points balance (still spendable and exchangeable), all-time stats and boards, unlocked achievements and titles, quest progress, the streak. What is cleared cannot be restored; the player gets a notice on death and the season boards say so at the top.
 [/list]
 === ⚙️ Economy integration

@@ -1,6 +1,7 @@
 -- MinidoracatQuest/Points.lua: the three point numbers (docs/ARCHITECTURE.md section 5.5).
 -- season = earned this season (boards), total = earned ever, balance = spendable (exchange).
--- kind "import" adds to total only; kind "season" (season rewards) adds to balance only; the rest add to all three.
+-- kind "import" adds to total only; kind "season" (season rewards) adds to balance only; the rest add to all three,
+-- less the season with opts.noRank (rules.achvNoRank, Achievements.unlock).
 -- Event multipliers are applied by the caller. pay / unpay: point sinks (bottom of the file).
 
 if isClient() then return end
@@ -23,17 +24,17 @@ function P.award(acc, user, amount, kind, ref, opts)
     if acc == nil or not valid(amount) or not C.POINT_KINDS[kind] or Q.Store.readOnly then return false end
     amount = math.floor(amount + 0.5)
     if amount <= 0 then return false end
-    local pts = acc.points
+    local pts, noRank = acc.points, opts ~= nil and opts.noRank
     if kind == "import" then
         pts.total = pts.total + amount
     elseif kind == "season" then
         pts.balance = pts.balance + amount
     else
-        pts.season = pts.season + amount
+        if not noRank then pts.season = pts.season + amount end
         pts.total = pts.total + amount
         pts.balance = pts.balance + amount
     end
-    Q.EventLog.write("points", user, { kind = kind, ref = ref, n = amount })
+    Q.EventLog.write("points", user, { kind = kind, ref = ref, n = amount, noRank = noRank or nil })
     if kind ~= "import" and Q.Report then Q.Report.add("pts", kind, amount) end
     if Q.Boards and Q.Boards.dirty then Q.Boards.dirty("@points") end
     if Q.Sync and Q.Sync.dirty then Q.Sync.dirty(user, "points") end

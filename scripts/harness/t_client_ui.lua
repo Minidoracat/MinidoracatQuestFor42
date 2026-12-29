@@ -1193,6 +1193,40 @@ return function(T)
     check(strip.visible ~= false and BPc.pool.items["period:season"].visible == false and BPc.period == "season",
         "wide again: the strip back, the chips gone")
 
+    T.section("client UI: rules.achvNoRank is said on this season's overall board and the achievements page only")
+    do
+        local LINE, NOTE, BODY = "IGUI_MQ_UI_AchvNoRank", "IGUI_MQ_UI_BoardEmptyNoAchv", "IGUI_MQ_UI_BoardEmptyBody"
+        local function board(ptab, id)
+            BPc.ptab, BPc.boardOf = ptab, {}
+            if id then
+                for _, b in ipairs(C.defs().boards) do if b.id == id then BPc.cat = b.cat BPc.boardOf[b.cat] = id end end
+            else
+                BPc.cat = nil
+            end
+            MQ.PageBoards.layout(BPc)
+            MQ.PageBoards.layout(BPc)
+            return drewS(BPc, LINE) ~= nil
+        end
+        local function achvPage()
+            MQ.PageAchievements.layout(W.pages.achievements)
+            return drewS(W.pages.achievements, LINE) ~= nil
+        end
+        W.select("achievements")
+        W.onTick()
+        check(not board("season") and not achvPage(), "off: no line on either page")
+        push("catalog", { rev = 11, overrides = { rules = { achvNoRank = true } }, packs = {} })
+        check(board("season") and achvPage(), "on: one line on each")
+        check(not board("total") and not board("season", "kills") and BPc.period == "season", "on: not on the all-time tab, not on another board")
+        C.board("points", "season").status = "empty"
+        board("season")
+        check(drewS(BPc, NOTE) ~= nil and drewS(BPc, BODY) == nil, "on, empty board: only daily quests are named")
+        push("catalog", { rev = 12, overrides = {}, packs = {} })
+        check(not board("season") and drewS(BPc, NOTE) == nil and drewS(BPc, BODY) ~= nil, "off again: the old empty text")
+        push("board", { board = "points", period = "season", status = "ok", rows = rows10, count = 10, at = C.serverNow() })
+        board("season")
+        check(#errors == 0, "ran clean " .. tostring(errors[1]))
+    end
+
     T.section("client UI: achievement filters; records error")
     W.select("achievements")
     W.onTick()

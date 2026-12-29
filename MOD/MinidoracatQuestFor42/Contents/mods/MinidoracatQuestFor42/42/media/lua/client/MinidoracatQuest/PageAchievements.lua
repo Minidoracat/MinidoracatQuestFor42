@@ -211,6 +211,8 @@ function P.layout(page)
     local got, total, byCat = P.counts(defs, achv)
     y = b:header(x, y, x + w, getText("IGUI_MQ_UI_Achievements"),
         { { getText("IGUI_MQ_UI_Count", tostring(got), tostring(total)), D.EXTRA.gold } })
+    local rules = C.defs().cfg.rules
+    if rules and rules.achvNoRank then y = b:para(x, y, getText("IGUI_MQ_UI_AchvNoRank"), w, "warning", nil) + 4 end
     page.cat = page.cat or "all"
     local cats = P.categories(defs)
     local found = page.cat == "all"

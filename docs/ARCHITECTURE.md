@@ -192,6 +192,7 @@ Account = {
   towns = {},                                   -- townId -> true
   achv = {},                                    -- achId -> 最高已解鎖等級
   achvOff = nil,                                -- achId -> 撤銷時從累計扣掉的量（累計－保留級門檻）；判定、成就卡片、追蹤面板都用「值－achvOff」（issue #7）
+  achvNoRank = nil,                             -- achId -> 位元和（第 t 級＝2^(t-1)）：`rules.achvNoRank` 開著時解鎖、積分沒進本季的級；撤銷時本季不扣這些級（issue #8）
   titles = {}, title = nil,                     -- titleId -> true；目前使用的稱號
   titleAt = nil,                                -- titleId -> 第一次拿到的伺服器時間（ms）；所有發稱號的地方都走 Store.grantTitle，撤銷時一起刪；設計稿 r13 之前拿到的沒有時間，不回補
   titleSrc = nil,                               -- titleId -> 發它的來源（第一次）："a:<achId>:<tier>"、"streak:<days>"、"newbie"、"season:<no>:<rank>"、"first:<boardId>"、"horde:<top|hold>:<場次 id>"；撤銷依它刪（服主 2026-10-27）；0.2.0 之前拿到的沒有，不回補
@@ -245,7 +246,7 @@ DEFAULTS = {
   exchange = { enabled = true, rate = 1, perDay = 100, min = 10 },
   broadcast = { enabled = true, minTier = 3, perMinute = 1 },
   boards = { inactiveDays = 180, rebuildSeasonMs = 300000, rebuildTotalMs = 1800000 },
-  rules = { deathWipe = false, ownLevels = false },      -- 兩個都預設關（服主 2026-11-15）；§5.4 resetLife、§5.9 ownBase
+  rules = { deathWipe = false, ownLevels = false, achvNoRank = false },   -- 都預設關（服主 2026-11-15、2026-12-30）；§5.4 resetLife、§5.9 ownBase、§5.5 award
   towns = { custom = { }, disabled = { } },              -- custom: { { id, name, rects = { { x1=, y1=, x2=, y2= } } } }
   ceilings = { },                                        -- stat -> 每分鐘上限覆寫
   hordes = { enabled = false,
@@ -421,9 +422,9 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 ### 5.5 Points（Core）
 
 - `Points.award(acc, user, amount, kind, ref, opts)`：`kind` ∈ `quest`、`shared`、`week`、`goal`、`streak`、`achv`、`newbie`、`season`、`import`、`admin`、`horde`（屍潮獎勵，`ref` 是 `horde:<id>`）。
-  - 一般：本季、累計、餘額都加。
+  - 一般：本季、累計、餘額都加。`opts.noRank`：不加本季（只有 `Achievements` 的解鎖會帶，見 §5.8）。
   - `import`：只加累計。`season`（賽季獎勵）：只加餘額。
-  - 限時活動倍率由呼叫端算好再傳。寫事件記錄 `points`。標記 `points` 榜為 dirty。
+  - 限時活動倍率由呼叫端算好再傳。寫事件記錄 `points`（沒進本季的那筆帶 `noRank: true`）。標記 `points` 榜為 dirty。
 - `Points.spend(acc, amount)` → bool（只扣餘額）。`Points.refund(acc, amount)`。兌換用這兩個，自己記 `ex.log`。
 - `Points.pay(acc, user, amount, what, ref)` → bool：其他用途一律走這裡。`spend` 成功後在 `acc.spent` 前插一筆（留 10 筆）、寫事件記錄 `spend { what, ref, n }`、`Report.add("spent", what, amount)`、`Sync.dirty(user, "all")`。`Points.unpay(acc, user, amount, what, ref)`：`refund`＋`acc.spent` 記一筆正數＋事件 `spend`（`n` 為負）＋報表從它原本用途那一格扣（`Points.UNPAY_COLUMN`：`hordeRefund`、`hordeBack` → `horde`；`contractRefund`、`contractBack` → `contract`；其他照 `what`）。兩個都只動餘額，本季、累計與榜單不變。`Points.note(acc, user, what, n, ref)`：只在 `acc.spent` 記一筆（小隊合約的獎勵 `contractBonus`：積分本身走 `award` kind `contract`，算賺到的）。
 - `award` 的 kind 另有 `contract`（小隊合約達標而且有出力的獎勵，`ref` 是 `contract:<id>`；本季、累計、餘額都加）。
@@ -457,6 +458,9 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 - 稱號顏色（團體玩法設計稿 2026-11-12 第 4 節，服主 2026-11-13 選租用）：`Shop.titleColor(acc, user, c, pay, now)`（指令 `titleColor`）：`c == ""` 改回金色（`pay` 要是 0，否則 `BAD_ARGS`；不收積分、剩下的時間不退；設定關掉時也能改回）；否則 `shop.color` 關閉 → `SHOP_OFF`、不是 `Contract.TITLE_COLORS`（blue、green、purple、red、white）之一 → `BAD_ARGS`、`pay ~= pts` → `PRICE_CHANGED`、`Points.pay(…, "color", c)` 不夠 → `NOT_ENOUGH_POINTS`；成功 `acc.titleColor = { c, untilMs = now + days }`（還沒到期再換也從現在重新算）並 `Sync.titleChanged`。`Shop.colorSoon(acc, user, now)`（`hello` 時）：還剩一天以內、這次租用還沒通知過 → 個人通知 `colorSoon { c, untilMs }`，在那次租用的表記 `told`。排行榜上的稱號不帶顏色。
 - `Quests.tick(now)`：換日時處理全服任務、共同目標結算發獎（達成時貢獻 ≥ minContrib 的帳號各得 pts），並對開著視窗的玩家呼叫 `ensure`，視窗在重置那一刻就換成新任務。
 - `Achievements.list()` → `list, byStat, all`：合併內建、自訂、facade 的有效清單（含設定覆寫的門檻）；`all` 是 id → 定義，含停用的（撤銷用）。每個定義帶 `defTitles`（定義本身的稱號，撤銷時給沒有 `titleSrc` 的舊稱號用）。`Achievements.evaluate(acc, user, opts)`：判定所有統計相關的成就，`opts.quiet` 時不通知、不發本季積分（只發累計）；`opts.noBroadcast` 不發全服通知；`opts.less`＝判定時統計少算多少（用前進前的值判定），`opts.rise`＝外層還在處理的實玩增量，單位是那筆統計；解鎖的成就本身看 `achv.tiers` 時才往下傳給它加的 `achv.tiers`，其他統計不傳（見「補發已達到的等級」）。`Achievements.backfillTitles(acc)`：`hello` 用，安靜補發已達級數事後才設的稱號，回補發數（規則見「稱號補發」）。`Achievements.revoke(user, achId, toTier, reason, actor)`：停用的成就也能撤（服主 2026-10-27）；刪 `titleSrc` 是 `a:<achId>:<被撤的級>` 的稱號，沒有紀錄的稱號另刪那一級現在設定的 id 與 `defTitles` 的 id（有別的來源紀錄的不刪）。
+- `rules.achvNoRank`（issue #8，服主 2026-12-30，預設關，管理面板「賽季」分頁）：開著時解鎖的成就積分只加累計與餘額，不加本季。看解鎖那一刻的設定，開、關都不追溯。匯入（`quiet`）照舊只加累計、不記號。
+  - `acc.achvNoRank[achId]` 記哪幾級沒進本季；`Achievements.revoke` 的累計照扣全部，本季只扣沒記號的級，再清掉收回的那幾級的記號。事件 `revoke` 帶 `noRank`＝收回的積分裡沒進本季的分數。
+  - 玩家看到的：開著時，本季綜合榜（`points` 榜、本季）與成就頁各一行 `IGUI_MQ_UI_AchvNoRank`；那個榜沒有人時的說明只提每日任務。
 - `Import.baseline(acc, user, player)`：每個帳號一次（`hello` 時）。目前角色的擊殺數、存活天數、35 個技能等級寫進 `total`，擊殺數與存活天數也寫進 `life`（原版的這兩個數是這個角色的）；擊殺數是 0 時，存活天數同時匯入 `pacifist.days`（不匯入的話，下一次輪詢會當成玩出來的，發可兌換的積分；服主 2026-12-24，issue #7）。符合的成就安靜解鎖。其他統計沒有舊值，從裝上那天開始算。
 - `Exchange.init()`：`OnServerStarted` 探測 `MinidoracatEconomy.v1`，須支援 `CAPABILITIES.loginNameOnly == true` 才可兌換；缺席或版本不符不新增扣點、不重送、不退款，已排隊交易保留 `ex:<登入名>:<序號>`。就緒後才 `registerSource({ modId = "MinidoracatQuestFor42", nameKey = "IGUI_MQ_Name", displayName = { EN = "Quests & Achievements" }, currencies = { "survivor" }, reasonCodes = { "mq_exchange" } })`。經濟系統的管理台用 `IGUI_MinidoracatEconomy_Reason_<原因碼>` 顯示原因（`ECWidgets.lua` `U.reasonText`，找不到鍵才寫「其他模組的原因：<碼>」）；這個鍵放在本 MOD 的 16 種語言翻譯檔，原因碼加 `mq_` 前綴，避免和其他整合來源的碼共用同一個鍵。`Exchange.available()`。`Exchange.request(acc, user, amount, sseq, rid)` → ok, code, { state, coins }。`Exchange.made(acc, sseq, rid)` → { state, coins } 或 nil（`exchange` 指令的 `done`，規則在 §5.10）。`Exchange.tick(now)`：排隊重試，有一筆結束就標記 `points` 與 `exchange` 要重送。
 - `Seasons.current()`、`Seasons.tick(now)`、`Seasons.previewLength(days)` → `{ endMs, nextStartMs }` 或 nil, code（新結算時刻至少在 24 小時後）、`Seasons.applyLength(days, actor)`、`Seasons.review()`、`Seasons.exclude(user, on, reason, actor)`、`Seasons.confirm(actor)`。

@@ -1,5 +1,6 @@
 -- Systems slice, issue #7 on a dedicated server: a lowered threshold reaches the players who stay online (once, and
 -- nobody else is told), and what a character brings along at its first login. The cards are in t_client_achv.lua.
+-- Then issue #8, rules.achvNoRank: achievement points that add to the balance and the lifetime number, not the season.
 return function(T)
     local check = T.check
     local DAY = 86400000
@@ -371,5 +372,201 @@ return function(T)
         local s, _, b = gained(ya, was)
         check(ya.achv.h_pacifist == 1 and s == 30 + lifeI and b == 30 + lifeI,
             "joined on day 5, day 7 reached by playing: season and balance as before")
+    end
+
+    -- ===== issue #8: rules.achvNoRank =====
+    local ACH = "kills_improvised"   -- tiers 25 / 250 / 1000 for 10 / 20 / 30 points
+    local function set(boss, path, value)
+        T.advance(700)
+        local r = T.cmd(boss, "admin", { op = "cfg.apply", summary = "t",
+            changes = MinidoracatQuest.Util.encode({ { op = "set", path = path, value = value } }) })
+        return r ~= nil and r.ok == true and r or nil
+    end
+    local function noRank(boss, on) return set(boss, "rules.achvNoRank", on) ~= nil end
+    local function revoke(boss, user, id, tier)
+        T.advance(700)
+        local r = T.cmd(boss, "admin", { op = "achv.revoke", user = user, achId = id, tier = tier, reason = "t" })
+        return r ~= nil and r.ok == true
+    end
+    local function is(acc, was, s, t, b)
+        local s1, t1, b1 = gained(acc, was)
+        return s1 == s and t1 == t and b1 == b, " (" .. s1 .. "/" .. t1 .. "/" .. b1 .. ")"
+    end
+    local function marks(acc, id) return acc.achvNoRank and acc.achvNoRank[id] or nil end
+    local function capture(Q)   -- the "points" and "revoke" rows written from here on
+        local rows, write = {}, Q.EventLog.write
+        Q.EventLog.write = function(kind, user, f)
+            if kind == "points" or kind == "revoke" then rows[#rows + 1] = { k = kind, u = user, f = f } end
+            return write(kind, user, f)
+        end
+        return rows
+    end
+
+    T.section("issue #8: off, on, off again: each tier keeps the rule it was unlocked under")
+    do
+        local Q = boot()
+        local boss = join{ name = "boss", admin = true }
+        local _, acc = join{ name = "alice", hours = 0 }
+        check(Q.Config.get().rules.achvNoRank == false, "off by default")
+        local rows = capture(Q)
+        local was = points(acc)
+        push(KILLS, 25)
+        local ok, got = is(acc, was, 10, 10, 10)
+        check(ok and marks(acc, ACH) == nil and rows[#rows].f.noRank == nil, "off: tier I adds 10 to all three" .. got)
+        was = points(acc)
+        check(noRank(boss, true) and is(acc, was, 0, 0, 0), "switching it on changes none of the three numbers")
+        push(KILLS, 225)
+        ok, got = is(acc, was, 0, 20, 20)
+        check(ok and marks(acc, ACH) == 2, "on: tier II adds 20 to the balance and the lifetime number, not the season" .. got)
+        local ev = rows[#rows]
+        check(ev.k == "points" and ev.f.kind == "achv" and ev.f.n == 20 and ev.f.noRank == true, "its event row says so")
+        Q.Points.award(acc, "alice", 40, "quest", "t")
+        ok, got = is(acc, was, 40, 60, 60)
+        check(ok and rows[#rows].f.noRank == nil, "on: quest points still add to all three" .. got)
+        was = points(acc)
+        check(noRank(boss, false) and is(acc, was, 0, 0, 0), "switching it off adds nothing back")
+        push(KILLS, 750)
+        ok, got = is(acc, was, 30, 30, 30)
+        check(ok and marks(acc, ACH) == 2, "off again: tier III adds 30 to all three" .. got)
+
+        -- the save keeps what each tier did: revoked one by one after a restart, with the option on or off
+        Q = T.boot({ sandbox = { AdminRoles = "admin" }, keepGmd = true, keepFiles = true })
+        T.tick(2)
+        boss = join{ name = "boss", admin = true }
+        _, acc = join{ name = "alice" }
+        rows = capture(Q)
+        check(noRank(boss, true), "on for the revokes")
+        was = points(acc)
+        check(revoke(boss, "alice", ACH, 2) and is(acc, was, -30, -30, 0) and marks(acc, ACH) == 2
+            and rows[#rows].f.pts == 30 and rows[#rows].f.noRank == nil, "tier III back: 30 off the season and the lifetime number")
+        was = points(acc)
+        check(revoke(boss, "alice", ACH, 1) and is(acc, was, 0, -20, 0) and marks(acc, ACH) == nil
+            and rows[#rows].f.pts == 20 and rows[#rows].f.noRank == 20, "tier II back: 20 off the lifetime number, the season keeps its points")
+        was = points(acc)
+        check(revoke(boss, "alice", ACH, 0) and is(acc, was, -10, -10, 0) and acc.achv[ACH] == nil, "tier I back: 10 off both")
+
+        -- earned again under the other rule
+        was = points(acc)
+        push(KILLS, 250)
+        ok, got = is(acc, was, 0, 30, 30)
+        check(ok and marks(acc, ACH) == 3, "earned again while on: tiers I and II stay out of the season" .. got)
+        noRank(boss, false)
+        push(KILLS, 750)
+        was = points(acc)
+        check(revoke(boss, "alice", ACH, 0) and is(acc, was, -30, -60, 0) and marks(acc, ACH) == nil
+            and rows[#rows].f.pts == 60 and rows[#rows].f.noRank == 30, "three tiers back at once: only tier III's 30 leaves the season")
+        was = points(acc)
+        push(KILLS, 1000)
+        check(is(acc, was, 60, 60, 60) and marks(acc, ACH) == nil, "earned again while off: all three, nothing marked")
+    end
+
+    T.section("issue #8: several tiers at once, login catch-up, first login")
+    do
+        local Q = boot()
+        local boss = join{ name = "boss", admin = true }
+        local alice, acc = join{ name = "alice", hours = 0 }
+        push(KILLS, 100)   -- tier I while off
+        noRank(boss, true)
+        local was = points(acc)
+        check(lower(boss, ACH, { 25, 50, 75, 5000, 12500 }) and is(acc, was, 0, 0, 0), "thresholds lowered: nothing yet")
+        minute()
+        local ok, got = is(acc, was, 0, 50, 50)
+        check(ok and acc.achv[ACH] == 3 and marks(acc, ACH) == 6, "tiers II and III in one step: both marked" .. got)
+
+        T.disconnect(alice)
+        T.advance(700)
+        was = points(acc)
+        lower(boss, ACH, { 25, 50, 75, 90, 12500 })
+        join{ name = "alice" }
+        minute()
+        ok, got = is(acc, was, 0, 50, 50)
+        check(ok and acc.achv[ACH] == 4 and marks(acc, ACH) == 14, "tier IV reached while away, unlocked at login: not in the season" .. got)
+        was = points(acc)
+        check(revoke(boss, "alice", ACH, 0) and is(acc, was, -10, -110, 0), "all four back: only tier I leaves the season")
+
+        local rows = capture(Q)
+        local _, vet = join{ name = "vet", hours = 60 * 24, kills = 5000 }
+        minute()
+        check(vet.imported and vet.achv.zombie_kills ~= nil and vet.points.season == 0 and vet.points.balance == 0
+            and vet.points.total > 0 and marks(vet, "zombie_kills") == nil, "an old character's first login: lifetime points only, as ever")
+        local marked = 0
+        for _, r in ipairs(rows) do if r.u == "vet" and r.f.noRank ~= nil then marked = marked + 1 end end
+        check(marked == 0, "its import rows carry no noRank")
+    end
+
+    T.section("issue #8: season rank, participation reward, next season")
+    do
+        local Q = boot()
+        local boss = join{ name = "boss", admin = true }
+        check(noRank(boss, true), "on for the whole season")
+        local acc = {}
+        for _, u in ipairs({ "ann", "ben", "cat" }) do
+            local _, a = join{ name = u, hours = 0 }
+            acc[u] = a
+        end
+        push(KILLS, 1000, "ann")            -- 60 achievement points and no quest
+        Q.Points.award(acc.ben, "ben", 249, "quest", "t")
+        push(KILLS, 250, "ben")             -- 249 + 30 achievement points
+        Q.Points.award(acc.cat, "cat", 250, "quest", "t")
+        check(acc.ann.points.season == 0 and acc.ann.points.total >= 60 and acc.ben.points.season == 249
+            and acc.ben.points.total >= 279, "season points: 0 / 249 / 250")
+        local pb, tb = Q.Boards.rebuild("points", "season", T.now), Q.Boards.rebuild("points", "total", T.now)
+        check(pb.rank.cat == 1 and pb.rank.ben == 2 and pb.rank.ann == nil, "season board: cat, ben; ann is not on it")
+        check(tb.rank.ben == 1 and tb.rank.cat == 2 and tb.rank.ann == 3, "all-time board: ben is ahead, ann is on it")
+        local s = Q.Store.root().season
+        T.now = s.endMs + 1000
+        T.tick(15)
+        check(s.state == "review" and #s.frozen.rows == 2 and s.frozen.rows[1].user == "cat" and s.frozen.rows[1].pts == 250
+            and s.frozen.rows[2].pts == 249, "frozen: 250 and 249, no row for ann")
+        noRank(boss, false)
+        check(#s.frozen.rows == 2 and s.frozen.rows[2].pts == 249, "switched off during the review: the frozen list stays")
+        noRank(boss, true)
+        local a, b = Q.Store.account("ben"), Q.Store.account("cat")
+        local wa, wb = points(a), points(b)
+        T.advance(700)
+        local r = T.cmd(boss, "admin", { op = "season.confirm" })
+        local joined = Q.Achievements.get("season").pts[1]   -- the payout unlocks "season joined" tier I too
+        local sa, _, ba = gained(a, wa)
+        local sb, _, bb = gained(b, wb)
+        check(r and r.ok and a.achv.season == 1 and ba - joined == 400 and bb - joined == 700,
+            "paid: 249 gets rank 2 only (400), 250 gets rank 1 and participation (700) (" .. ba .. "/" .. bb .. ")")
+        check(sa == 0 and sb == 0, "an achievement unlocked by the payout stays out of the new season")
+        push(KILLS, 750, "ben")
+        Q.Points.award(a, "ben", 15, "quest", "t")
+        check(a.sno == s.no and a.points.season == 15, "the new season follows the option too")
+    end
+
+    T.section("issue #8: with the death wipe on; config.json, undo, a wrong value")
+    do
+        local Q = boot()
+        local boss = join{ name = "boss", admin = true }
+        local alice, acc = join{ name = "alice", hours = 0 }
+        noRank(boss, true)
+        check(set(boss, "rules.deathWipe", true) ~= nil, "both options on")
+        push(KILLS, 250)
+        Q.Points.award(acc, "alice", 50, "quest", "t")
+        local was = points(acc)
+        T.die(alice)
+        local firstDeath = Q.Achievements.get("h_first_death").pts[1]
+        local ok, got = is(acc, was, -50, firstDeath, firstDeath)
+        check(ok and acc.points.season == 0, "a death empties the season; the first-death achievement does not refill it" .. got)
+        Q.Points.award(acc, "alice", 40, "quest", "t")
+        check(revoke(boss, "alice", ACH, 0) and acc.points.season == 40, "a tier revoked after it takes nothing off the points earned since")
+
+        local file = "MinidoracatQuest/servertest/config.json"
+        local function edit(text)
+            T.files[file] = { lines = { text } }
+            T.advance(Q.Config.POLL_MS)
+            T.tick(1)
+            return Q.Config.file.status.ok, Q.Config.get().rules.achvNoRank
+        end
+        local ok1, v1 = edit('{ "rules": { "achvNoRank": false } }')
+        check(ok1 == true and v1 == false and Q.Config.get().rules.deathWipe == false, "config.json turns it off, the key it leaves out is the default")
+        local ok2, v2 = edit('{ "rules": { "achvNoRank": 1 } }')
+        check(ok2 == false and Q.Config.file.status.path == "rules.achvNoRank" and v2 == false, "a value that is not true or false is refused with its path")
+        local r = set(boss, "rules.achvNoRank", true)
+        T.advance(700)
+        local u = T.cmd(boss, "admin", { op = "cfg.undo", historyId = r and r.historyId })
+        check(r ~= nil and u ~= nil and u.ok and Q.Config.get().rules.achvNoRank == false, "undo in the change history turns it off again")
     end
 end

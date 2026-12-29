@@ -167,6 +167,21 @@ return function(T)
     T.check(pool("basic")["f:rewards.top1"].width == math.max(60, A.textW(AM.num(AM.RANGE.pts[2])) + A.FIELD_CHROME),
         "a number field's default width is its largest value plus the error mark")
 
+    T.section("admin ui: rules.achvNoRank sits on the season tab (issue #8)")
+    do
+        A.select(P, "season")
+        local box = pool("season")["f:rules.achvNoRank"]
+        T.check(box ~= nil and box:isVisible() and box:getChecked() == false and pool("season")["l:rules.achvNoRank"] ~= nil
+            and pool("season")["nrn"] ~= nil, "the switch, its label and its note; off")
+        T.check(pool("basic")["f:rules.achvNoRank"] == nil and pool("achv")["f:rules.achvNoRank"] == nil, "on that tab only")
+        box:setChecked(true)
+        A.onPreview(P)
+        local pv = last("cfg.preview")
+        local ch = pv and Q.Util.decode(pv.changes) or {}
+        T.check(#ch == 1 and ch[1].op == "set" and ch[1].path == "rules.achvNoRank" and ch[1].value == true, "ticked: the preview sends that one change")
+        A.discard(P)
+    end
+
     T.section("admin ui: a status message that wraps grows the bar")
     local sp = P.pages[P.current].sp
     local barH, viewH = P.bar:getHeight(), sp:getHeight()

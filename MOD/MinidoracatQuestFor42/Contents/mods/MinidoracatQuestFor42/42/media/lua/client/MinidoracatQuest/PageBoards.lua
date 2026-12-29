@@ -395,7 +395,7 @@ local function boardView(b, page, x, y, w, bd, period, e)
     if status == "empty" or (status == "loading" and data ~= nil and #(data.rows or {}) == 0 and data.me == nil) then
         y = b:para(x, y + 4, getText(period == "season" and "IGUI_MQ_UI_BoardEmptySeason" or "IGUI_MQ_UI_BoardEmptyTotal"),
             w, "text", UIFont.Medium)
-        y = b:para(x, y, getText(noAchv and "IGUI_MQ_UI_BoardEmptyNoAchv" or "IGUI_MQ_UI_BoardEmptyBody"), w, "textMuted")
+        y = b:para(x, y, getText(noAchv and "IGUI_MQ_UI_BoardEmptyNoAchv" or "IGUI_MQ_UI_BoardEmptyBody"), w, "textMuted", nil)
         local btn = page.pool:button("toDaily", page.UI, page.theme, getText("IGUI_MQ_UI_SeeDaily"), page, P.onDaily)
         btn:setX(x)
         btn:setY(y + 4)

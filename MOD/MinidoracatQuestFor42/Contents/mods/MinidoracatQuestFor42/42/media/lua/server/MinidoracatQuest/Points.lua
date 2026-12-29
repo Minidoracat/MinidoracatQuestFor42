@@ -20,7 +20,9 @@ local function valid(amount)
 end
 
 -- true | false
-function P.award(acc, user, amount, kind, ref, opts)
+-- ref, opts via ...: most callers omit opts, and Kahlua does not nil-fill a missing fixed parameter (family pitfalls.md).
+function P.award(acc, user, amount, kind, ...)
+    local ref, opts = ...
     if acc == nil or not valid(amount) or not C.POINT_KINDS[kind] or Q.Store.readOnly then return false end
     amount = math.floor(amount + 0.5)
     if amount <= 0 then return false end

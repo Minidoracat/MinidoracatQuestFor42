@@ -536,6 +536,38 @@ return function(T)
         check(a.sno == s.no and a.points.season == 15, "the new season follows the option too")
     end
 
+    T.section("issue #8: a daily quest done in play; the achievement for achievement tiers")
+    do
+        local Q = boot()
+        local boss = join{ name = "boss", admin = true }
+        local _, acc = join{ name = "alice", hours = 0 }
+        noRank(boss, true)
+        local rows, was = capture(Q), points(acc)
+        for i = 1, 3 do push(acc.day.quests[i].stat, acc.day.quests[i].target) end
+        local ranked, all, quests = 0, 0, 0
+        for _, r in ipairs(rows) do
+            if r.f.kind ~= "achv" then
+                quests, ranked = quests + 1, ranked + r.f.n
+                check(r.f.noRank == nil, "a " .. r.f.kind .. " row carries no noRank")
+            end
+            all = all + r.f.n
+        end
+        local ok, got = is(acc, was, ranked, all, all)
+        check(quests >= 3 and ranked > 0 and ok, "three daily quests: their points count in the season, achievements do not" .. got)
+
+        local at = Q.Achievements.get("achv_tiers")
+        local cur = acc.achv.achv_tiers or 0
+        acc.total["achv.tiers"] = at.tiers[cur + 1] - 1
+        was = points(acc)
+        push(KILLS, 1000)
+        check(acc.achv.achv_tiers == cur + 1 and points(acc)[1] == was[1] and math.floor(marks(acc, "achv_tiers") / 2 ^ cur) % 2 == 1,
+            "unlocked through another achievement: outside the season too, and marked")
+        was = points(acc)
+        local revoked = revoke(boss, "alice", "achv_tiers", cur)
+        ok, got = is(acc, was, 0, -at.pts[cur + 1], 0)
+        check(revoked and ok, "revoked: the season keeps its points" .. got)
+    end
+
     T.section("issue #8: with the death wipe on; config.json, undo, a wrong value")
     do
         local Q = boot()
@@ -562,6 +594,9 @@ return function(T)
         end
         local ok1, v1 = edit('{ "rules": { "achvNoRank": false } }')
         check(ok1 == true and v1 == false and Q.Config.get().rules.deathWipe == false, "config.json turns it off, the key it leaves out is the default")
+        local okOn, vOn = edit('{ "rules": { "achvNoRank": true } }')
+        check(okOn == true and vOn == true, "config.json turns it on")
+        edit('{ "rules": { "achvNoRank": false } }')
         local ok2, v2 = edit('{ "rules": { "achvNoRank": 1 } }')
         check(ok2 == false and Q.Config.file.status.path == "rules.achvNoRank" and v2 == false, "a value that is not true or false is refused with its path")
         local r = set(boss, "rules.achvNoRank", true)

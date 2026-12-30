@@ -172,9 +172,7 @@ local function unlock(acc, user, d, from, to, cfg, quiet, noBroadcast, rise)
     MQ.Sync.dirty(user, "achv")
     MQ.Sync.dirty(user, "trk")   -- "achv" alone sends nothing to a tracker panel whose window is closed
     if quiet then
-        local total = 0
-        for _, n in pairs(acc.achv) do total = total + n end
-        MQ.Stats.seed(acc, user, A.TIER_STAT, total)
+        MQ.Stats.seed(acc, user, A.TIER_STAT, (acc.total[A.TIER_STAT] or 0) + to - from)
     elseif MQ.Stats.def(A.TIER_STAT) then
         -- the count can unlock achv_tiers in turn: what a catch-up unlocks is no server-wide news either
         local season = seasonTiers(acc)

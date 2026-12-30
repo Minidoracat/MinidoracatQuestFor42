@@ -777,8 +777,9 @@ return function(T)
         expect(acc, 0, 0, "nothing left")
 
         -- a tier over the ceiling a minute (ceilings, lowered by the owner) is not counted: a revoke must not take it off
+        local alice
         local function capped(n, tiers)
-            Q, boss, acc = start()
+            Q, boss, acc, alice = start()
             if tiers then check(lower(boss, ACH, tiers), "thresholds lowered") end
             Q.Config.get().ceilings[TIERS] = n
         end
@@ -813,6 +814,13 @@ return function(T)
         expect(acc, 2, 1, "a new season, one earned")
         check(revoke(boss, "alice", "kills_axe", 0), "the uncounted one of the last season revoked")
         expect(acc, 2, 1, "nothing comes off")
+        -- an account made only to be paid (a contract), its first login later: the import adds its own tiers and no others
+        capped(1)
+        two()
+        acc.imported, alice.kills = nil, 1000
+        T.cmd(alice, "hello")
+        check(sum(acc) > 2, "tiers imported at the first login after them")
+        expect(acc, sum(acc) - 1, 1, "all but the uncounted one")
 
         -- the achievements that look at the count
         local function progress(id)

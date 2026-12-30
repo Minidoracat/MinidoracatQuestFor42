@@ -168,7 +168,10 @@ local function unlock(acc, user, d, from, to, cfg, quiet, noBroadcast, rise)
         MQ.Stats.seed(acc, user, A.TIER_STAT, total)
     elseif MQ.Stats.def(A.TIER_STAT) then
         -- the count can unlock achv_tiers in turn: what a catch-up unlocks is no server-wide news either
-        MQ.Stats.add(user, A.TIER_STAT, to - from, { noBroadcast = noBroadcast, rise = d.stat == A.TIER_STAT and rise or nil })
+        local ok, n = MQ.Stats.add(user, A.TIER_STAT, to - from,
+            { noBroadcast = noBroadcast, rise = d.stat == A.TIER_STAT and rise or nil })
+        local season = acc.achvSeason
+        if ok and season then season[d.id] = (season[d.id] or 0) + n end
     end
 end
 
@@ -247,6 +250,8 @@ end
 -- may be spent already); progress restarts from the toTier threshold so the same stat value does not unlock it
 -- again. Titles go by titleSrc, so a title the admin renamed after the grant goes as well; a title without a record
 -- (granted before titleSrc) goes by the configured id and the definition's default id of the tier.
+-- The tiers also leave the achievement count (A.TIER_STAT): the lifetime number, and the season's as far as they were
+-- counted in this season (acc.achvSeason: how many tiers per achievement; a new season and the death wipe empty it).
 function A.revoke(user, achId, toTier, reason, actor)
     local acc = MQ.Store.account(user, false)
     if not acc then return false, code("NOT_FOUND") end
@@ -288,6 +293,25 @@ function A.revoke(user, achId, toTier, reason, actor)
     end
     acc.achv[achId] = toTier > 0 and toTier or nil
     acc.achvOff = acc.achvOff or {}
+    local n, count = cur - toTier, acc.total[A.TIER_STAT] or 0
+    local inSeason = n   -- no achvSeason: the season began under an older version, taken as counted in it like the points
+    if acc.achvSeason then
+        local counted = acc.achvSeason[achId] or 0
+        inSeason = math.min(n, counted)
+        acc.achvSeason[achId] = counted > inSeason and counted - inSeason or nil
+    end
+    local left = math.max(0, count - n)
+    acc.total[A.TIER_STAT] = left
+    acc.season[A.TIER_STAT] = math.max(0, (acc.season[A.TIER_STAT] or 0) - inSeason)
+    -- another achievement on the count, revoked before: its progress falls no lower than the threshold of the tier it
+    -- keeps, else the tiers revoked here would have to be earned twice for it
+    for id, off in pairs(acc.achvOff) do
+        local o = all[id]
+        if o and o.stat == A.TIER_STAT then
+            local floor = math.min(o.tiers[acc.achv[id] or 0] or 0, math.max(0, count - off))
+            acc.achvOff[id] = math.min(off, math.max(0, left - floor))
+        end
+    end
     acc.achvOff[achId] = math.max(0, (acc.total[d.stat] or 0) - (toTier > 0 and d.tiers[toTier] or 0))
     if MQ.Boards then MQ.Boards.dirty("@points") MQ.Boards.dirty(A.TIER_STAT) end
     MQ.Audit.add("revoke", actor, user, { id = achId, from = cur, to = toTier, reason = reason, pts = lost })

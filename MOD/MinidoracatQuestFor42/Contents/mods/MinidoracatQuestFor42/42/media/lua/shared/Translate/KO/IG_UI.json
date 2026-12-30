@@ -198,6 +198,7 @@
   "IGUI_MQ_Admin_FrozenAt": "%1에 동결됨",
   "IGUI_MQ_Admin_Anomalies": "이상 기록 %1건",
   "IGUI_MQ_Admin_Anomalies1": "이상 기록 %1건",
+  "IGUI_MQ_Admin_FirstOf": "다른 순위표 1위: %1",
   "IGUI_MQ_Admin_ExcludedWhy": "제외됨: %1",
   "IGUI_MQ_Admin_ReviewNote": "이상 기록이 있는 계정은 표시만 되며 자동으로 제외되지 않습니다. 제외하려면 사유를 입력해야 합니다. 아무 조치도 하지 않으면 동결 24시간 후 동결된 명단에 따라 보상이 지급됩니다. 지급 시 한 번 더 확인합니다.",
   "IGUI_MQ_Admin_Exclude": "보상에서 제외",

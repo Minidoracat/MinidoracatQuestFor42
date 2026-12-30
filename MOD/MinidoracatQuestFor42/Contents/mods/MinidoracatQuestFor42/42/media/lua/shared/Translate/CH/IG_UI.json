@@ -198,6 +198,7 @@
   "IGUI_MQ_Admin_FrozenAt": "凍結於 %1",
   "IGUI_MQ_Admin_Anomalies": "異常 %1 筆",
   "IGUI_MQ_Admin_Anomalies1": "異常 %1 筆",
+  "IGUI_MQ_Admin_FirstOf": "其他榜第 1 名：%1",
   "IGUI_MQ_Admin_ExcludedWhy": "已排除：%1",
   "IGUI_MQ_Admin_ReviewNote": "有異常紀錄的帳號只標示、不會自動排除；排除要寫原因。24 小時內沒處理，會照凍結名單自動發放。按下發放後會再確認一次。",
   "IGUI_MQ_Admin_Exclude": "排除領獎",

@@ -604,4 +604,184 @@ return function(T)
         local u = T.cmd(boss, "admin", { op = "cfg.undo", historyId = r and r.historyId })
         check(r ~= nil and u ~= nil and u.ok and Q.Config.get().rules.achvNoRank == false, "undo in the change history turns it off again")
     end
+
+    T.section("season review: the #1 of another board is listed and can be excluded")
+    do
+        -- ten accounts fill the top 10; dan has points below the participation minimum, ann none at all
+        local function frozen()
+            local Q = boot()
+            local boss = join{ name = "boss", admin = true }
+            noRank(boss, true)
+            for i = 1, 10 do
+                local _, acc = join{ name = "p" .. i, hours = 0 }
+                Q.Points.award(acc, "p" .. i, 300 + i, "quest", "t")
+            end
+            local _, ann = join{ name = "ann", hours = 0 }
+            local _, dan = join{ name = "dan", hours = 0 }
+            push(KILLS, 1000, "ann")
+            push("fish.caught", 2, "dan")
+            push("build.count", 2, "dan")
+            push("craft.count", 2, "p10")
+            Q.Points.award(dan, "dan", 40, "quest", "t")
+            ann.anomalies = 2
+            local s = Q.Store.root().season
+            T.now = s.endMs + 1000
+            T.tick(15)
+            return Q, boss, s, ann, dan
+        end
+        local function admin(boss, op, args)
+            T.advance(700)
+            args = args or {}
+            args.op = op
+            return T.cmd(boss, "admin", args) or {}
+        end
+        local function by(list, user)
+            for _, r in ipairs(list or {}) do if r.user == user then return r end end
+        end
+        local function ids(r) return r and r.boards and table.concat(r.boards, ",") or "" end
+
+        local Q, boss, s, ann, dan = frozen()
+        check(s.state == "review" and #s.frozen.rows == 10 and by(s.frozen.rows, "ann") == nil, "ten overall ranks, ann not among them")
+        ann, dan = Q.Store.account("ann"), Q.Store.account("dan")
+        Q.Points.award(dan, "dan", 7, "quest", "t")
+        check(ann.anomalies == 0 and dan.points.season == 7, "their accounts are in the next season already")
+        local r = admin(boss, "season.review")
+        local a, d = by(r.firsts, "ann"), by(r.firsts, "dan")
+        check(#r.rows == 10 and #r.firsts == 2 and a and d and a.rank == nil and r.noTitles == nil, "both listed after the ranks, without one")
+        check(a.pts == 0 and a.anomalies == 2 and d.pts == 40 and d.anomalies == 0, "with the points and anomalies of the season reviewed")
+        check(ids(d) == "built,fish" and string.find(ids(a), "achv_tiers", 1, true) ~= nil, "all their boards on one entry: " .. ids(d) .. " / " .. ids(a))
+        check(ids(by(r.rows, "p10")) == "crafted" and by(r.firsts, "p10") == nil and by(r.rows, "p9").boards == nil,
+            "who has an overall rank gets the board on that row")
+
+        check(admin(boss, "season.exclude", { user = "ann", on = true, reason = "" }).code == "BAD_ARGS", "a reason is needed here too")
+        check(admin(boss, "season.exclude", { user = "boss", on = true, reason = "x" }).code == "NOT_FOUND", "an account on neither list is refused")
+        check(admin(boss, "season.exclude", { user = "dan", on = true, reason = "x" }).ok and admin(boss, "season.exclude", { user = "dan", on = false }).ok,
+            "excluded and included again")
+        r = admin(boss, "season.exclude", { user = "ann", on = true, reason = "duped kills" })
+        check(r.ok == true, "ann can be excluded (" .. tostring(r.code) .. ")")
+        a = by(admin(boss, "season.review").firsts, "ann")
+        check(a.excluded == true and a.reason == "duped kills", "the list shows it")
+        check(admin(boss, "season.confirm").ok and ann.titles.s1_first_achv_tiers == nil and ann.titles.s1_first_kills == nil,
+            "her board titles are not granted")
+        local h = Q.Store.root().seasons[1].firsts
+        check(h.achv_tiers == nil and h.fish == "dan" and dan.titles.s1_first_fish == true, "nor passed on to #2; dan keeps his")
+        check(Q.Store.account("p10").titles.s1_top1 == true and dan.titles.s1_top10 == nil and dan.points.balance == 47,
+            "the overall ranks are paid as before, a #1 without a rank gets the title only")
+
+        -- a season an older version froze, a board removed since, and the titles switched off
+        Q, boss, s = frozen()
+        s.frozen.firstInfo = nil
+        s.frozen.firsts.gone_board = "ann"
+        check(set(boss, "rewards.firstTitles", false) ~= nil, "titles for #1 off")
+        r = admin(boss, "season.review")
+        a = by(r.firsts, "ann")
+        check(a and a.pts == nil and a.anomalies == nil and string.find(ids(a), "gone_board", 1, true) ~= nil and r.noTitles == true,
+            "still listed, points unknown, the removed board by its id, marked as getting nothing")
+        check(admin(boss, "season.exclude", { user = "ann", on = true, reason = "x" }).ok and admin(boss, "season.confirm").ok
+            and Q.Store.root().seasons[1].firsts.achv_tiers == nil, "and excluded from the history")
+    end
+
+    T.section("a revoke takes the tiers off the achievement count too")
+    do
+        local TIERS = "achv.tiers"
+        local function counts(acc) return acc.total[TIERS] or 0, acc.season[TIERS] or 0 end
+        local function expect(acc, total, season, msg)
+            local t, s = counts(acc)
+            check(t == total and s == season, msg .. " (" .. t .. "/" .. s .. ", expected " .. total .. "/" .. season .. ")")
+        end
+        local function sum(acc)
+            local n = 0
+            for _, t in pairs(acc.achv) do n = n + t end
+            return n
+        end
+        local function start(o)
+            local Q = boot()
+            local boss = join{ name = "boss", admin = true }
+            o = o or {}
+            o.name, o.hours = "alice", o.hours or 0
+            local p, acc = join(o)
+            return Q, boss, acc, p
+        end
+
+        local Q, boss, acc = start()
+        push(KILLS, 1000)
+        expect(acc, 3, 3, "three tiers")
+        check(revoke(boss, "alice", ACH, 1), "two revoked")
+        expect(acc, 1, 1, "both numbers drop by two")
+        push(KILLS, 1000)
+        check(acc.achv[ACH] == 3, "earned again")
+        expect(acc, 3, 3, "counted once")
+        check(revoke(boss, "alice", ACH, 0), "all revoked")
+        expect(acc, 0, 0, "nothing left")
+
+        -- tiers of an earlier season
+        Q, boss, acc = start()
+        push(KILLS, 1000)
+        local before = sum(acc)
+        T.now = Q.Store.root().season.endMs + 1000
+        T.tick(15)
+        acc = Q.Store.account("alice")
+        push("zombie.kills.axe", 25)
+        local new = acc.season[TIERS]
+        check(new >= 1 and acc.total[TIERS] == before + new, "a new season with " .. new .. " new")
+        check(revoke(boss, "alice", ACH, 1), "two tiers of the last season revoked")
+        expect(acc, before + new - 2, new, "off the lifetime number only")
+        push(KILLS, 1000)
+        expect(acc, before + new, new + 2, "earned again in this season")
+        check(revoke(boss, "alice", ACH, 0), "all three revoked")
+        expect(acc, before + new - 3, new, "the season loses the two earned in it")
+
+        -- tiers imported at the first login; tiers from before a death with rules.deathWipe
+        Q, boss, acc = start{ kills = 1000, hours = 24 * 40 }
+        local imported = sum(acc)
+        check(imported > 1 and acc.total[TIERS] == imported and acc.season[TIERS] == nil, imported .. " imported tiers, none in the season")
+        push(KILLS, 25)
+        expect(acc, imported + 1, 1, "one earned")
+        check(revoke(boss, "alice", "zombie_kills", 0), "the imported kills revoked")
+        expect(acc, sum(acc), 1, "the season keeps the one earned")
+
+        local p
+        Q, boss, acc, p = start()
+        check(set(boss, "rules.deathWipe", true) ~= nil, "the death wipe on")
+        push(KILLS, 1000)
+        T.die(p)
+        push("zombie.kills.axe", 25)
+        local s = acc.season[TIERS]
+        check(revoke(boss, "alice", ACH, 0), "tiers from before the death revoked")
+        expect(acc, sum(acc), s, "the season keeps those since")
+
+        -- a season that began under an older version: no record, so all of them come off it (never below 0)
+        Q, boss, acc = start()
+        push(KILLS, 1000)
+        acc.achvSeason = nil
+        push("zombie.kills.axe", 25)
+        check(acc.achvSeason == nil and revoke(boss, "alice", ACH, 1), "no record, two revoked")
+        expect(acc, 2, 2, "off both")
+
+        -- the achievements that look at the count
+        local function progress(id)
+            local d = Q.Achievements.get(id)
+            return acc.total[d.stat] - (acc.achvOff and acc.achvOff[id] or 0)
+        end
+        Q, boss, acc = start()
+        push(KILLS, 250)
+        acc.total[TIERS], acc.achv.achv_tiers = 55, 2     -- planted: 55 counted, tier II held
+        check(revoke(boss, "alice", "achv_tiers", 1), "the collector's own tier II revoked")
+        check(acc.total[TIERS] == 54 and progress("achv_tiers") == 10, "its progress restarts at tier I's 10 (" .. progress("achv_tiers") .. ")")
+        check(revoke(boss, "alice", ACH, 0) and acc.total[TIERS] == 52 and progress("achv_tiers") == 10 and acc.achv.achv_tiers == 1,
+            "two tiers of another one revoked: still 10, tier I stays (" .. progress("achv_tiers") .. ")")
+        T.advance(60000)
+        T.tick(2)
+        check(acc.achv.achv_tiers == 1, "and the poll gives nothing back")
+
+        Q, boss, acc = start()
+        push(KILLS, 250)
+        acc.total[TIERS], acc.achv.achv_tiers, acc.achvOff = 100, 1, { achv_tiers = 40 }
+        check(lower(boss, "achv_tiers", { 80, 90, 150, 300, 450 }) and progress("achv_tiers") == 60, "tier I raised to 80 with 60 counted for it")
+        check(revoke(boss, "alice", ACH, 1) and progress("achv_tiers") <= 60 and acc.achv.achv_tiers == 1,
+            "a revoke elsewhere does not raise it (" .. progress("achv_tiers") .. ")")
+        T.advance(60000)
+        T.tick(2)
+        check(acc.achv.achv_tiers == 1, "nor unlock the next tier")
+    end
 end

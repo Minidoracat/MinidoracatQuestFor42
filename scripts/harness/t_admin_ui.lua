@@ -95,6 +95,7 @@ return function(T)
     local balanceReply = { rows = { { tid = tid, given = 10, done = 2, rate = 0.2, medianMin = 55,
         suggest = { kind = "hard", path = "daily.pool." .. tid .. ".target", value = { 2, 3 } } },
         { tid = C.daily[2].tid, given = 3, done = 0, rate = 0 } } }
+    local firsts, noTitles   -- season.review: none from an older server
     local replies = {
         ["cfg.get"] = function() return { overrides = {}, history = { { id = 3, at = now, actor = "boss", summary = "x", n = 2 } }, rev = 3,
             file = { ok = false, at = now, source = "file", why = "target", path = "daily.pool.d_kill.target" },
@@ -111,7 +112,8 @@ return function(T)
                 { key = "IGUI_MQ_Est_Reached", easy = 9, normal = 5, hard = 3 } } } end,
         ["season.review"] = function() return { state = "review", no = 3, frozenNo = 2, startMs = now, endMs = now + 86400000 * 28, lengthDays = 28,
             frozenAt = now, rows = { { rank = 1, user = "OldJoe", pts = 1530, anomalies = 0, excluded = false },
-                { rank = 3, user = "Ricky", pts = 1120, anomalies = 2, excluded = true, reason = "dupe" } } } end,
+                { rank = 3, user = "Ricky", pts = 1120, anomalies = 2, excluded = true, reason = "dupe", boards = { "kills" } } },
+            firsts = firsts, noTitles = noTitles } end,
         ["season.preview"] = function(args) return { endMs = now + args.days * 86400000, nextStartMs = now + args.days * 86400000 } end,
         ["season.apply"] = function(args) return { endMs = now + args.days * 86400000 } end,
         ["ex.status"] = function() return { enabled = true, rate = 1, perDay = 100, min = 10, todayCoins = 2140, estimate = 4800,
@@ -451,6 +453,48 @@ return function(T)
     T.check(dialogs[1].danger == true, "payout asks once more with a danger dialog")
     answer(true, "")
     T.check(last("season.confirm") ~= nil, "season.confirm sent after the second confirmation")
+
+    T.section("admin ui: the #1 of another board in the settlement list")
+    do
+        local real = getText
+        getText = function(key, ...)
+            local t = { key, ... }
+            for i = 1, #t do t[i] = tostring(t[i]) end
+            return table.concat(t, "|")
+        end
+        local function review(list, off)
+            firsts, noTitles = list, off
+            P.pages.season.loaded = false
+            A.select(P, "season")
+        end
+        local function cell(i, n) return pool("season")["rr" .. i].cells[n].text end
+        local function shown(key) local el = pool("season")[key]; return el ~= nil and el:isVisible() end
+        local function pay() press("season", "pay"); local t = dialogs[#dialogs].text; answer(false, ""); return t end
+
+        review(nil)
+        T.check(not shown("rr3") and shown("rb2") and string.find(pay(), "PayAsk|2|1|1", 1, true) ~= nil,
+            "an older server: the two ranked rows, one of two is paid")
+        local list = { { user = "Ann", pts = 0, anomalies = 0, excluded = false, boards = { "achv_tiers", "gone_board" } },
+            { user = "Dan", excluded = true, reason = "bot", boards = { "fish" } } }
+        review(list)
+        T.check(cell(3, 1) == "-" and cell(3, 2) == "Ann" and cell(3, 3) == "0" and cell(4, 3) == "-",
+            "after the ranks, no rank, 0 points and unknown points apart")
+        local line = pool("season")["rb3"].lines[1]
+        T.check(string.find(line, "IGUI_MQ_Board_achv_tiers", 1, true) ~= nil and string.find(line, "gone_board", 1, true) ~= nil
+            and shown("rw4") and not shown("rb1"), "the boards are under the name, a removed one by its id (" .. line .. ")")
+        T.check(string.find(pay(), "PayAsk|2|2|2", 1, true) ~= nil, "they count in the payout question")
+        A.layout(P)
+        T.check(not shown("rr5"), "laid out again: no row twice")
+        press("season", "rx3")
+        T.check(string.find(dialogs[#dialogs].text, "ExcludeAsk|Ann|0", 1, true) ~= nil, "excluding names the player and the points")
+        answer(true, "duped")
+        ex = last("season.exclude")
+        T.check(ex.user == "Ann" and ex.on == true and ex.reason == "duped", "season.exclude sent for her")
+        review(list, true)
+        T.check(shown("rr3") and string.find(pay(), "PayAsk|2|1|1", 1, true) ~= nil, "titles off: listed, not counted as paid")
+        getText = real
+        review(nil)
+    end
 
     T.section("admin ui: exchange status; timed events on the quests tab")
     A.select(P, "exchange")

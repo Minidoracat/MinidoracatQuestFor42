@@ -198,6 +198,7 @@
   "IGUI_MQ_Admin_FrozenAt": "Dondurulma: %1",
   "IGUI_MQ_Admin_Anomalies": "%1 anomali",
   "IGUI_MQ_Admin_Anomalies1": "%1 anomali",
+  "IGUI_MQ_Admin_FirstOf": "Diğer tablolarda 1.: %1",
   "IGUI_MQ_Admin_ExcludedWhy": "Hariç tutuldu: %1",
   "IGUI_MQ_Admin_ReviewNote": "Anomalili hesaplar yalnızca işaretlenir, hariç tutulmaz. Hariç tutmak için neden gerekir. İşlem yapılmazsa ödüller, dondurmadan 24 saat sonra dondurulan listeye göre ödenir. Ödemeden önce bir kez daha onay istenir.",
   "IGUI_MQ_Admin_Exclude": "Ödüllerden hariç tut",

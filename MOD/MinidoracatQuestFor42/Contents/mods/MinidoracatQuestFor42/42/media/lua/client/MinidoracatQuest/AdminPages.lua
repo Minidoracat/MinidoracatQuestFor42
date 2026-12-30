@@ -553,17 +553,27 @@ local function onExclude(P, b)
     end
     if r.excluded then return send(nil) end
     A.ask(P, { title = getText("IGUI_MQ_Admin_Exclude"), danger = true, required = true, confirm = getText("IGUI_MQ_Admin_Exclude"),
-        text = getText("IGUI_MQ_Admin_ExcludeAsk", r.user, A.num(r.pts or 0)),
+        text = getText("IGUI_MQ_Admin_ExcludeAsk", r.user, r.pts and A.num(r.pts) or "-"),
         input = { placeholder = getText("IGUI_MQ_Admin_Reason") }, onOk = send })
+end
+
+-- the overall ranks, then who is only the #1 of another board (no rank; none from an older server)
+local function reviewRows(d)
+    local out = {}
+    for _, r in ipairs(d.rows or {}) do out[#out + 1] = r end
+    for _, r in ipairs(d.firsts or {}) do out[#out + 1] = r end
+    return out
 end
 
 local function onSeasonConfirm(P)
     local pg = P.pages.season
     local d = pg.data
     local n, ex = 0, 0
-    for _, r in ipairs(d.rows or {}) do
-        n = n + 1
-        if r.excluded then ex = ex + 1 end
+    for _, r in ipairs(reviewRows(d)) do
+        if r.rank or not d.noTitles then
+            n = n + 1
+            if r.excluded then ex = ex + 1 end
+        end
     end
     A.ask(P, { title = getText("IGUI_MQ_Admin_PayConfirm"), danger = true,
         text = getText("IGUI_MQ_Admin_PayAsk", tostring(d.frozenNo or d.no or "?"), n - ex, ex), confirm = getText("IGUI_MQ_Admin_PayNow"),
@@ -576,9 +586,17 @@ local function onSeasonConfirm(P)
         end })
 end
 
+local function boardNames(ids)
+    local out, defs = {}, MQ.Client.defs().boardById
+    for i, id in ipairs(ids) do   -- the bare id: the board of a pack removed since
+        out[i] = defs[id] and getText(defs[id].nameKey or "IGUI_MQ_Board_" .. id) or id
+    end
+    return table.concat(out, getText("IGUI_MQ_UI_ListSep"))
+end
+
 -- review list: rank, name (as wide as the longest), points, anomalies; the button at the right end
 local function layoutReview(P, F, d)
-    local rows = d.rows or {}
+    local rows = reviewRows(d)
     local hRank, hUser, hPts, hAnom = getText("IGUI_MQ_Admin_ColRank"), getText("IGUI_MQ_Admin_ColPlayer"),
         getText("IGUI_MQ_Admin_ColPts"), getText("IGUI_MQ_Admin_ColAnom")
     local L = F:list("rr")
@@ -599,9 +617,9 @@ local function layoutReview(P, F, d)
     F:listHead(head)
     for i, r in ipairs(rows) do
         local cells = {
-            { text = tostring(r.rank or i), x = A.PAD + rankW - A.GAP, right = true, token = "textMuted" },
+            { text = r.rank and tostring(r.rank) or "-", x = A.PAD + rankW - A.GAP, right = true, token = "textMuted" },
             { text = names[i], x = A.PAD + rankW, w = userW, token = r.excluded and "textMuted" or "text" },
-            { text = A.num(r.pts or 0), x = A.PAD + rankW + userW + ptsW, right = true },
+            { text = r.pts and A.num(r.pts) or "-", x = A.PAD + rankW + userW + ptsW, right = true },
         }
         if (r.anomalies or 0) > 0 then
             cells[#cells + 1] = { text = A.count("IGUI_MQ_Admin_Anomalies", r.anomalies), x = A.PAD + rankW + userW + ptsW + A.GAP,
@@ -619,6 +637,7 @@ local function layoutReview(P, F, d)
             F.y = row:getY() + row.height
             b:setY(row:getY())
         end
+        if r.boards then F:text("rb" .. i, getText("IGUI_MQ_Admin_FirstOf", boardNames(r.boards)), "textMuted", nil, nil, nil) end
         if r.excluded and r.reason then F:text("rw" .. i, getText("IGUI_MQ_Admin_ExcludedWhy", tostring(r.reason)), "textMuted") end
     end
     F:listEnd(L)

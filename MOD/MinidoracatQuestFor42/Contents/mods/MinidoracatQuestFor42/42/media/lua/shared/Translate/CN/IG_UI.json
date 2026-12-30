@@ -198,6 +198,7 @@
   "IGUI_MQ_Admin_FrozenAt": "冻结于 %1",
   "IGUI_MQ_Admin_Anomalies": "异常 %1 笔",
   "IGUI_MQ_Admin_Anomalies1": "异常 %1 笔",
+  "IGUI_MQ_Admin_FirstOf": "其他榜第 1 名：%1",
   "IGUI_MQ_Admin_ExcludedWhy": "已排除：%1",
   "IGUI_MQ_Admin_ReviewNote": "有异常记录的账号只标记、不会自动排除；排除要写原因。24 小时内没处理，会照冻结名单自动发放。按下发放后会再确认一次。",
   "IGUI_MQ_Admin_Exclude": "排除领奖",

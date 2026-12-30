@@ -198,6 +198,7 @@
   "IGUI_MQ_Admin_FrozenAt": "Figée le %1",
   "IGUI_MQ_Admin_Anomalies": "%1 anomalies",
   "IGUI_MQ_Admin_Anomalies1": "%1 anomalie",
+  "IGUI_MQ_Admin_FirstOf": "N° 1 d'autres classements : %1",
   "IGUI_MQ_Admin_ExcludedWhy": "Exclu : %1",
   "IGUI_MQ_Admin_ReviewNote": "Les comptes présentant des anomalies sont seulement signalés, pas exclus. Toute exclusion nécessite un motif. Sans action de votre part, les récompenses sont versées selon la liste figée 24 heures après le gel. Une confirmation vous sera demandée avant le versement.",
   "IGUI_MQ_Admin_Exclude": "Exclure des récompenses",

@@ -41,7 +41,7 @@
 | C27 | 全服通知門檻 | 以等級序號判斷：`tier >= broadcast.minTier`（預設 3）。等級少於 3 的成就（隱藏成就、facade 加的）在最後一級解鎖時也通知 |
 | C28 | 通知合併 | 同一位玩家 2 秒內的解鎖合成一則（「解鎖 N 項成就」＋前 3 個名稱）；同時最多 3 則由框架處理 |
 | C29 | 參加獎 | 本季賺到 ≥ 250 的人都拿參加獎，前 10 名另拿名次獎（疊加）。有異常紀錄的帳號只標示、不預設排除；管理員排除要寫原因；24 小時沒處理就照凍結名單扣掉已排除的人發放 |
-| C30 | 結算 | 到期時凍結名次（`frozen = { no, atMs, rows }`）並**立刻開新季**（季數 +1、新的起訖），所以審核期間賺的積分算進新季、不會掉；審核與發獎都用 `frozen.no` 那一季的凍結名單 → 發獎 → 寫歷史（最近 12 季：季數、起訖、前 10 名、各榜第 1 名）。帳號的本季欄位懶重置：讀到 `acc.sno ~= 目前季數` 時才清 `season` 與 `points.season`。季末各榜第 1 名在凍結時一併記下 |
+| C30 | 結算 | 到期時凍結名次（`frozen = { no, atMs, rows, firsts, firstInfo }`）並**立刻開新季**（季數 +1、新的起訖），所以審核期間賺的積分算進新季、不會掉；審核與發獎都用 `frozen.no` 那一季的凍結名單 → 發獎 → 寫歷史（最近 12 季：季數、起訖、前 10 名、各榜第 1 名）。帳號的本季欄位懶重置：讀到 `acc.sno ~= 目前季數` 時才清 `season` 與 `points.season`。季末各榜第 1 名在凍結時一併記下（`firsts`），連同那個人當時的本季積分與異常筆數（`firstInfo`；進新季就歸零，審核時讀不到）；他們也能排除，排除後那個榜的稱號不發、不遞補 |
 | C31 | 任務樣板 | 見 §4.4 |
 | C32 | 兩個不活躍門檻 | 各自獨立：30 天沒上線清掉 `day`／`week` 暫存；180 天沒上線不上榜（資料保留） |
 | C33 | 兌換 | `exchange = { enabled = true, rate = 1, perDay = 100, min = 10 }`；「全部可換」＝ `min(餘額, 今天剩下的額度)` |
@@ -107,7 +107,7 @@ root = {
   config = { overrides = {}, rev = 0 },      -- 管理員覆寫（§3.4），rev 每次套用 +1
   history = { },                              -- 最近 20 筆 { id, at, actor, summary, changes = { { path, before, after } } }；伺服器自寫的摘要：`event.add <id> <name>`、`event.remove <id> <name>`、`horde.now <id> <name>`、`horde.stop <id> <name>`（後兩個不能復原）、`season.length <天>`、`undo #<id>`，客戶端翻譯（舊列的活動摘要沒有 name，顯示 `#id`）
   season = { no = 1, startMs, endMs, lengthDays = 28, state = "running",   -- running | review | paying
-             frozen = nil,                    -- { atMs, rows = { { user, pts, anomalies } } }
+             frozen = nil,                    -- { atMs, rows = { { user, pts, anomalies } }, firsts = { boardId = user }, firstInfo = { user = { pts, anomalies } } }；rows 的順序就是發獎名次，只當某個榜第 1 名的人不放進 rows
              excluded = {},                   -- user -> reason
              reviewDeadlineMs = nil },
   seasons = { },                              -- 最近 12 季 { no, startMs, endMs, top = { { user, pts } }, firsts = { boardId = user } }
@@ -192,6 +192,7 @@ Account = {
   towns = {},                                   -- townId -> true
   achv = {},                                    -- achId -> 最高已解鎖等級
   achvOff = nil,                                -- achId -> 撤銷時從累計扣掉的量（累計－保留級門檻）；判定、成就卡片、追蹤面板都用「值－achvOff」（issue #7）
+  achvSeason = {},                              -- achId -> 本季算進 `season["achv.tiers"]` 的級數；撤銷時本季成就數最多只扣這麼多。換季與死亡清成績時清空；沒有這個欄位＝舊版開始的那一季，撤幾級就扣幾級
   achvNoRank = nil,                             -- achId -> 位元和（第 t 級＝2^(t-1)）：`rules.achvNoRank` 開著時解鎖、積分沒進本季的級；撤銷時本季不扣這些級（issue #8）
   titles = {}, title = nil,                     -- titleId -> true；目前使用的稱號
   titleAt = nil,                                -- titleId -> 第一次拿到的伺服器時間（ms）；所有發稱號的地方都走 Store.grantTitle，撤銷時一起刪；設計稿 r13 之前拿到的沒有時間，不回補
@@ -416,7 +417,7 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 - `Stats.add(who, stat, n, opts)`：`who` 是 player 或 user 字串。`n` 必須是有限正數；超過每分鐘上限的部分丟掉並 `Audit.over`。依序更新 `total`／`life`／`season`（帳號層級統計跳過 `life`，§3.3；`Stats.max` 同），然後呼叫監聽者。`opts.quiet` 給匯入用（不通知）。`opts.calm`（只有 facade `built` 用，§8）：用自己的一份每分鐘視窗（同一個上限值），超過的丟掉、不 `Audit.over`、不加 `anomalies`，也不佔一般呼叫的額度。
 - `Stats.max(who, stat, value, opts)`：三個範圍各取最大值。
 - `Stats.seed(acc, user, stat, value, life)`：匯入用，寫 `total`（取最大值）；`life` 為真時 `life` 也取最大值（角色自己帶的計數，例如擊殺數）。不觸發任務、只觸發成就判定（安靜）。
-- `Stats.resetLife(user)`（`OnCharacterDeath`，動物不算）：清 `life` 與 `acc.base`（這個角色的起始等級，§5.9）。`rules.deathWipe` 開著時另外清 `acc.season` 與 `acc.points.season`（和換季的 `lazySeason` 不同：`anomalies` 不清，死亡不能洗掉結算名單要看的異常筆數）：事件記錄 `deathWipe { pts }`、`Boards.dirtyPeriod("season")`（每個本季榜標成要重算並把下次重算時間歸零，和 `dirtyAll` 一樣由 tick 一次重算一個）、個人通知 `{ kind = "deathWipe", pts }`。`points.balance`、`points.total`、`total`、成就、稱號、任務進度（看 `total` 的增量）、連續天數都不動。這個處理在 `Trackers.onCharacterDeath` 之前跑（Stats 先載入），所以這次死亡的 `deaths` 與它解鎖的成就積分（`rules.achvNoRank` 關著時）算在清空之後的本季；死前的擊殺在死後才發的積分（屍潮結束、小隊合約）也算在清空之後。
+- `Stats.resetLife(user)`（`OnCharacterDeath`，動物不算）：清 `life` 與 `acc.base`（這個角色的起始等級，§5.9）。`rules.deathWipe` 開著時另外清 `acc.season`、`acc.achvSeason` 與 `acc.points.season`（和換季的 `lazySeason` 不同：`anomalies` 不清，死亡不能洗掉結算名單要看的異常筆數）：事件記錄 `deathWipe { pts }`、`Boards.dirtyPeriod("season")`（每個本季榜標成要重算並把下次重算時間歸零，和 `dirtyAll` 一樣由 tick 一次重算一個）、個人通知 `{ kind = "deathWipe", pts }`。`points.balance`、`points.total`、`total`、成就、稱號、任務進度（看 `total` 的增量）、連續天數都不動。這個處理在 `Trackers.onCharacterDeath` 之前跑（Stats 先載入），所以這次死亡的 `deaths` 與它解鎖的成就積分（`rules.achvNoRank` 關著時）算在清空之後的本季；死前的擊殺在死後才發的積分（屍潮結束、小隊合約）也算在清空之後。
 - `Stats.listen(name, fn)`：`fn(acc, user, stat, delta, opts)`；監聽者在 pcall 裡執行，錯誤寫 log 不中斷。Systems 在載入時登記 `quests`、`goal`、`newbie`、`achievements`、`boards`。
 
 ### 5.5 Points（Core）
@@ -461,6 +462,9 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 - `rules.achvNoRank`（issue #8，服主 2026-12-30，預設關，管理面板「賽季」分頁）：開著時解鎖的成就積分只加累計與餘額，不加本季。看解鎖那一刻的設定，開、關都不追溯。匯入（`quiet`）照舊只加累計、不記號。
   - `acc.achvNoRank[achId]` 記哪幾級沒進本季；`Achievements.revoke` 的累計照扣全部，本季只扣沒記號的級，再清掉收回的那幾級的記號。事件 `revoke` 帶 `noRank`＝收回的積分裡沒進本季的分數，是 0 就省略。
   - 玩家看到的：開著時，本季綜合榜（`points` 榜、本季）與成就頁各一行 `IGUI_MQ_UI_AchvNoRank`；那個榜沒有人時的說明只提每日任務。
+- 撤銷也扣成就數（`achv.tiers`，卡 #829，服主 2026-12-30）：`total` 扣撤掉的級數；`season` 只扣 `acc.achvSeason[achId]` 記到的（前幾季、匯入、死亡清成績之前拿的不在本季的數裡），最低 0。重新拿到時照常加回。
+  - 其他看 `achv.tiers` 的成就不連帶收回；之前撤銷過、有 `achvOff` 的，差額跟著調小，進度最低停在保留等級的門檻（門檻後來調高的，不高於撤銷前的進度），不會變成要多拿一次。
+  - 改版前撤銷而多算的不補扣：累計多算＝`total["achv.tiers"]` 減 `acc.achv` 各等級的和；本季的只能從 `events-*.json` 的 `revoke` 對。
 - `Import.baseline(acc, user, player)`：每個帳號一次（`hello` 時）。目前角色的擊殺數、存活天數、35 個技能等級寫進 `total`，擊殺數與存活天數也寫進 `life`（原版的這兩個數是這個角色的）；擊殺數是 0 時，存活天數同時匯入 `pacifist.days`（不匯入的話，下一次輪詢會當成玩出來的，發可兌換的積分；服主 2026-12-24，issue #7）。符合的成就安靜解鎖。其他統計沒有舊值，從裝上那天開始算。
 - `Exchange.init()`：`OnServerStarted` 探測 `MinidoracatEconomy.v1`，須支援 `CAPABILITIES.loginNameOnly == true` 才可兌換；缺席或版本不符不新增扣點、不重送、不退款，已排隊交易保留 `ex:<登入名>:<序號>`。就緒後才 `registerSource({ modId = "MinidoracatQuestFor42", nameKey = "IGUI_MQ_Name", displayName = { EN = "Quests & Achievements" }, currencies = { "survivor" }, reasonCodes = { "mq_exchange" } })`。經濟系統的管理台用 `IGUI_MinidoracatEconomy_Reason_<原因碼>` 顯示原因（`ECWidgets.lua` `U.reasonText`，找不到鍵才寫「其他模組的原因：<碼>」）；這個鍵放在本 MOD 的 16 種語言翻譯檔，原因碼加 `mq_` 前綴，避免和其他整合來源的碼共用同一個鍵。`Exchange.available()`。`Exchange.request(acc, user, amount, sseq, rid)` → ok, code, { state, coins }。`Exchange.made(acc, sseq, rid)` → { state, coins } 或 nil（`exchange` 指令的 `done`，規則在 §5.10）。`Exchange.tick(now)`：排隊重試，有一筆結束就標記 `points` 與 `exchange` 要重送。
 - `Seasons.current()`、`Seasons.tick(now)`、`Seasons.previewLength(days)` → `{ endMs, nextStartMs }` 或 nil, code（新結算時刻至少在 24 小時後）、`Seasons.applyLength(days, actor)`、`Seasons.review()`、`Seasons.exclude(user, on, reason, actor)`、`Seasons.confirm(actor)`。
@@ -588,7 +592,7 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 | `diff.preview` | `preset: str`、`mult: num?` | `changes`、`rows`、`estimate` |
 | `season.preview` | `days: int` | `endMs`、`nextStartMs` |
 | `season.apply` | `days: int` | `endMs` |
-| `season.review` | — | `state`、`frozenAt`、`rows = { { rank, user, pts, anomalies, excluded, reason } }` |
+| `season.review` | — | `state`、`frozenAt`、`rows = { { rank, user, pts, anomalies, excluded, reason, boards? } }`、`firsts?`（只當其他榜第 1 名的人，同樣的欄位但沒有 `rank`；舊版凍結的那一季沒有 `pts`、`anomalies`）、`noTitles?`（`rewards.firstTitles` 關著，`firsts` 的人領不到東西）。`boards`＝這個人第 1 名的榜 id |
 | `season.exclude` | `user: str`、`on: bool`、`reason: text?` | — |
 | `season.confirm` | — | — |
 | `event.add` | `name: text`、`theme: str`、`mult: num`、`startMs: num`、`endMs: num` | `id` |

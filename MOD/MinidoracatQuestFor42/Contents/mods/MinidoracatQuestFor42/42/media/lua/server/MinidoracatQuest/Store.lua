@@ -132,7 +132,7 @@ local function newAccount(t, sno, bare)
         day = { quests = {}, swaps = 0, done = 0 },
         week = { quests = {}, goalPart = 0 },
         streak = { days = 0, best = 0, graceUsed = false, paid = {} },
-        towns = {}, achv = {}, titles = {}, prefs = {}, anon = false,
+        towns = {}, achv = {}, achvSeason = {}, titles = {}, prefs = {}, anon = false,
         ex = { used = 0, seq = 0, queue = {} },
         unseen = 0, imported = false, anomalies = 0,
     }
@@ -164,6 +164,7 @@ local function lazySeason(acc)
     if acc.sno ~= no and not St.readOnly then
         acc.sno = no
         acc.season = {}
+        acc.achvSeason = {}
         acc.points.season = 0
         acc.anomalies = 0
     end

@@ -198,6 +198,7 @@
   "IGUI_MQ_Admin_FrozenAt": "Frozen at %1",
   "IGUI_MQ_Admin_Anomalies": "%1 anomalies",
   "IGUI_MQ_Admin_Anomalies1": "%1 anomaly",
+  "IGUI_MQ_Admin_FirstOf": "#1 on other boards: %1",
   "IGUI_MQ_Admin_ExcludedWhy": "Excluded: %1",
   "IGUI_MQ_Admin_ReviewNote": "Accounts with anomalies are only marked, not excluded. Excluding needs a reason. Without action, rewards are paid from the frozen list 24 hours after the freeze. Paying asks once more.",
   "IGUI_MQ_Admin_Exclude": "Exclude from rewards",

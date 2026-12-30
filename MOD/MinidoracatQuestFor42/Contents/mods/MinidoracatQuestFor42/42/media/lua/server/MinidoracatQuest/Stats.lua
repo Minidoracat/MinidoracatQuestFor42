@@ -160,6 +160,7 @@ function S.resetLife(user)
     if not (rules and rules.deathWipe) then return end
     local lost = acc.points.season
     acc.season = {}
+    acc.achvSeason = {}
     acc.points.season = 0
     if Q.EventLog then Q.EventLog.write("deathWipe", user, { pts = lost }) end
     if Q.Boards then Q.Boards.dirtyPeriod("season") end

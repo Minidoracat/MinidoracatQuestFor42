@@ -198,6 +198,7 @@
   "IGUI_MQ_Admin_FrozenAt": "凍結日時: %1",
   "IGUI_MQ_Admin_Anomalies": "異常 %1件",
   "IGUI_MQ_Admin_Anomalies1": "異常 %1件",
+  "IGUI_MQ_Admin_FirstOf": "他ランキング1位：%1",
   "IGUI_MQ_Admin_ExcludedWhy": "除外済み: %1",
   "IGUI_MQ_Admin_ReviewNote": "異常のあるアカウントには目印が付くだけで、除外はされません。除外するには理由が必要です。何も操作しない場合、凍結の24時間後に凍結リストに基づいて報酬が配布されます。配布を実行する際は、もう一度確認があります。",
   "IGUI_MQ_Admin_Exclude": "報酬から除外",

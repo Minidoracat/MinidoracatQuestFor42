@@ -586,6 +586,7 @@ The four tabs after the divider: Players, Report, Balance, History.
 [*] [b]Look up an account[/b]: press View on a row, or type the account.
 [*] [b]Revoke achievements[/b]: down to a chosen tier, or all of it; titles from the removed tiers are taken back too.
 [*] [b]Points a revoke takes[/b]: what those tiers are worth now comes off the season and all-time points (never below 0), not the balance. Tiers kept out of the season by "Achievement points do not count toward season rank" take nothing off it (tiers imported at the first login are not among them). Progress starts again from the threshold of the tier that is kept, and the player's Achievements page and tracker panel show it that way. On a one-life achievement the days taken off stay off for later characters, so a new one starts at 0.
+[*] [b]A revoke lowers the tier count too[/b]: the all-time number on the "Achievement tiers" board drops by the tiers revoked; the season number only by those earned this season, not by tiers from earlier seasons or imported at the first login.
 [*] [b]Remove from or return to the leaderboards[/b]: data is kept. Revoking and removing require a reason and record who did it.
 [/list]
 [h3]Report[/h3]
@@ -713,8 +714,8 @@ Example: the daily quest "Kill N zombies" (d_kill) gets a target of 30 to 60 and
 [h3]Season end and payout[/h3]
 [olist]
 [*] [b]Freeze[/b]: ranks freeze at the season end and a new season starts at once.
-[*] [b]Review[/b]: the admin page lists the frozen ranks; accounts with anomalies are only flagged, never excluded automatically.
-[*] [b]Exclude[/b]: press "Exclude from rewards" on a row and write a reason; "Include again" puts them back. These buttons act at once.
+[*] [b]Review[/b]: the admin page lists the frozen ranks; accounts with anomalies are only flagged, never excluded automatically. Players who are not on that list but are #1 on another board come after it, with "-" as their rank.
+[*] [b]Exclude[/b]: press "Exclude from rewards" on a row and write a reason; "Include again" puts them back. These buttons act at once. An excluded player does not get the title for #1 on another board either, and it does not pass to #2.
 [*] [b]Pay[/b]: press "Confirm and pay..." and confirm again; payouts cannot be undone.
 [*] [b]Automatic payout[/b]: if nobody acts within 24 hours, the frozen list minus excluded accounts is paid automatically.
 [/olist]

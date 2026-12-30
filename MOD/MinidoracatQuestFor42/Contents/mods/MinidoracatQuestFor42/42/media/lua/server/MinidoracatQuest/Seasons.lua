@@ -99,7 +99,13 @@ local function freeze(s, now)
             end
         end
     end
-    s.frozen = { no = s.no, startMs = s.startMs, endMs = s.endMs, atMs = now, rows = keep, firsts = firsts }
+    -- kept for the review: a #1 may not be in keep, and its account starts over with the new season (Store lazySeason)
+    local firstInfo = {}
+    for _, user in pairs(firsts) do
+        local acc = MQ.Store.account(user, false, nil)
+        if acc then firstInfo[user] = { pts = acc.points.season, anomalies = acc.anomalies or 0 } end
+    end
+    s.frozen = { no = s.no, startMs = s.startMs, endMs = s.endMs, atMs = now, rows = keep, firsts = firsts, firstInfo = firstInfo }
     s.excluded = {}
     s.state = "review"
     s.reviewDeadlineMs = now + Se.REVIEW_MS
@@ -113,6 +119,33 @@ local function freeze(s, now)
     MQ.Sync.dirty(nil, "all")
 end
 
+-- The #1 of each board, one entry per account: boards = { id.. } on its row in rows, or an entry of its own in the list
+-- returned. Those never go into frozen.rows: pay() takes the overall ranks from its order.
+local function addFirsts(s, f, rows)
+    local out, byUser = {}, {}
+    for _, r in ipairs(rows) do byUser[r.user] = r end
+    local left = {}
+    for id, user in pairs(f.firsts or {}) do left[id] = user end
+    local function add(id)
+        local user = left[id]
+        if user == nil then return end
+        left[id] = nil
+        local r = byUser[user]
+        if r == nil then
+            local info = f.firstInfo and f.firstInfo[user] or {}   -- none when an older version froze the season
+            local why = s.excluded[user]
+            r = { user = user, pts = info.pts, anomalies = info.anomalies, excluded = why ~= nil, reason = why }
+            byUser[user] = r
+            out[#out + 1] = r
+        end
+        r.boards = r.boards or {}
+        r.boards[#r.boards + 1] = id
+    end
+    for _, b in ipairs(MQ.Boards and MQ.Boards.defs() or {}) do add(b.id) end
+    for id in pairs(f.firsts or {}) do add(id) end   -- the board of a pack removed since
+    return out
+end
+
 function Se.review()
     local s = meta()
     local f = s.frozen
@@ -123,6 +156,8 @@ function Se.review()
             local why = s.excluded[r.user]
             out.rows[i] = { rank = i, user = r.user, pts = r.pts, anomalies = r.anomalies, excluded = why ~= nil, reason = why }
         end
+        out.firsts = addFirsts(s, f, out.rows)
+        out.noTitles = MQ.Config.get().rewards.firstTitles == false or nil   -- the entries in firsts get nothing then
     end
     return out
 end
@@ -133,6 +168,9 @@ function Se.exclude(user, on, reason, actor)
     local found = false
     for _, r in ipairs(s.frozen.rows) do
         if r.user == user then found = true end
+    end
+    for _, first in pairs(s.frozen.firsts or {}) do
+        if first == user then found = true end
     end
     if not found then return false, code("NOT_FOUND") end
     if on then

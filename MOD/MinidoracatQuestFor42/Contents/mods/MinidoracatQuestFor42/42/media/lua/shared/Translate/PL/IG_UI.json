@@ -198,6 +198,7 @@
   "IGUI_MQ_Admin_FrozenAt": "Zamrożono: %1",
   "IGUI_MQ_Admin_Anomalies": "Anomalie: %1",
   "IGUI_MQ_Admin_Anomalies1": "Anomalie: %1",
+  "IGUI_MQ_Admin_FirstOf": "1. miejsce w innych rankingach: %1",
   "IGUI_MQ_Admin_ExcludedWhy": "Wykluczono: %1",
   "IGUI_MQ_Admin_ReviewNote": "Konta z anomaliami są tylko oznaczane, nie wykluczane. Wykluczenie wymaga podania powodu. Bez działania nagrody zostaną wypłacone według zamrożonej listy 24 godziny po zamrożeniu. Wypłata wymaga ponownego potwierdzenia.",
   "IGUI_MQ_Admin_Exclude": "Wyklucz z nagród",

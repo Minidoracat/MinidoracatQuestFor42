@@ -198,6 +198,7 @@
   "IGUI_MQ_Admin_FrozenAt": "Congelada em %1",
   "IGUI_MQ_Admin_Anomalies": "%1 anomalias",
   "IGUI_MQ_Admin_Anomalies1": "%1 anomalia",
+  "IGUI_MQ_Admin_FirstOf": "1º em outros rankings: %1",
   "IGUI_MQ_Admin_ExcludedWhy": "Excluído: %1",
   "IGUI_MQ_Admin_ReviewNote": "Contas com anomalias são apenas marcadas, não excluídas. Excluir exige um motivo. Sem ação, as recompensas são pagas conforme a lista congelada 24 horas após o congelamento. O pagamento pede confirmação mais uma vez.",
   "IGUI_MQ_Admin_Exclude": "Excluir das recompensas",

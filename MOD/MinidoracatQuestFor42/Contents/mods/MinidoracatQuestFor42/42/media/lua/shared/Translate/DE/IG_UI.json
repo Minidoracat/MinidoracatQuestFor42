@@ -198,6 +198,7 @@
   "IGUI_MQ_Admin_FrozenAt": "Eingefroren am %1",
   "IGUI_MQ_Admin_Anomalies": "%1 Auffälligkeiten",
   "IGUI_MQ_Admin_Anomalies1": "%1 Auffälligkeit",
+  "IGUI_MQ_Admin_FirstOf": "Platz 1 auf anderen Ranglisten: %1",
   "IGUI_MQ_Admin_ExcludedWhy": "Ausgeschlossen: %1",
   "IGUI_MQ_Admin_ReviewNote": "Konten mit Auffälligkeiten werden nur markiert, nicht ausgeschlossen. Ausschließen braucht einen Grund. Ohne Eingriff werden die Belohnungen 24 Stunden nach dem Einfrieren aus der eingefrorenen Liste ausgezahlt. Vor dem Auszahlen wird noch einmal nachgefragt.",
   "IGUI_MQ_Admin_Exclude": "Von Belohnungen ausschließen",

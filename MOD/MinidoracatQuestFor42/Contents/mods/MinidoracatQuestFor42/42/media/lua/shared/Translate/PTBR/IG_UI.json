@@ -205,7 +205,7 @@
   "IGUI_MQ_Admin_ExcludeAsk": "Excluir %1 (%2 pontos) das recompensas desta temporada?",
   "IGUI_MQ_Admin_Reason": "Motivo (obrigatório)",
   "IGUI_MQ_Admin_PayConfirm": "Confirmar e pagar...",
-  "IGUI_MQ_Admin_PayAsk": "Pagar as recompensas da temporada %1 para %2 contas (%3 excluídas)? Isso não pode ser desfeito.",
+  "IGUI_MQ_Admin_PayAsk": "A lista da temporada %1 tem %2 contas (%3 excluídas). Pagar as recompensas? Isso não pode ser desfeito.",
   "IGUI_MQ_Admin_PayNow": "Pagar recompensas",
   "IGUI_MQ_Admin_Paid": "Pagando as recompensas.",
   "IGUI_MQ_Admin_RewardsHead": "Recompensas da temporada",

@@ -722,8 +722,12 @@ end
 
 local function changed(old, new)
     if type(new) ~= "table" then return false end
+    if type(old) ~= "table" then old = {} end
     for id, n in pairs(new) do
-        if type(old) ~= "table" or old[id] ~= n then return true end
+        if old[id] ~= n then return true end
+    end
+    for id in pairs(old) do
+        if new[id] == nil then return true end   -- all tiers revoked; achvOff can stay the same then
     end
     return false
 end

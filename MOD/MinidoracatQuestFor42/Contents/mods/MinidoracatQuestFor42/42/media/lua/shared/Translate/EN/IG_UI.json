@@ -205,7 +205,7 @@
   "IGUI_MQ_Admin_ExcludeAsk": "Exclude %1 (%2 points) from this season's rewards?",
   "IGUI_MQ_Admin_Reason": "Reason (required)",
   "IGUI_MQ_Admin_PayConfirm": "Confirm and pay...",
-  "IGUI_MQ_Admin_PayAsk": "Pay season %1 rewards to %2 accounts (%3 excluded)? This cannot be undone.",
+  "IGUI_MQ_Admin_PayAsk": "The season %1 list has %2 accounts (%3 excluded). Pay the rewards? This cannot be undone.",
   "IGUI_MQ_Admin_PayNow": "Pay rewards",
   "IGUI_MQ_Admin_Paid": "Paying the rewards.",
   "IGUI_MQ_Admin_RewardsHead": "Season rewards",

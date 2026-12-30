@@ -647,7 +647,7 @@ return function(T)
         check(ann.anomalies == 0 and dan.points.season == 7, "their accounts are in the next season already")
         local r = admin(boss, "season.review")
         local a, d = by(r.firsts, "ann"), by(r.firsts, "dan")
-        check(#r.rows == 10 and #r.firsts == 2 and a and d and a.rank == nil and r.noTitles == nil, "both listed after the ranks, without one")
+        check(#r.rows == 10 and #r.firsts == 2 and a and d and a.rank == nil, "both listed after the ranks, without one")
         check(a.pts == 0 and a.anomalies == 2 and d.pts == 40 and d.anomalies == 0, "with the points and anomalies of the season reviewed")
         check(ids(d) == "built,fish" and string.find(ids(a), "achv_tiers", 1, true) ~= nil, "all their boards on one entry: " .. ids(d) .. " / " .. ids(a))
         check(ids(by(r.rows, "p10")) == "crafted" and by(r.firsts, "p10") == nil and by(r.rows, "p9").boards == nil,
@@ -675,8 +675,8 @@ return function(T)
         check(set(boss, "rewards.firstTitles", false) ~= nil, "titles for #1 off")
         r = admin(boss, "season.review")
         a = by(r.firsts, "ann")
-        check(a and a.pts == nil and a.anomalies == nil and string.find(ids(a), "gone_board", 1, true) ~= nil and r.noTitles == true,
-            "still listed, points unknown, the removed board by its id, marked as getting nothing")
+        check(a and a.pts == nil and a.anomalies == nil and string.find(ids(a), "gone_board", 1, true) ~= nil,
+            "still listed, points unknown, the removed board by its id")
         check(admin(boss, "season.exclude", { user = "ann", on = true, reason = "x" }).ok and admin(boss, "season.confirm").ok
             and Q.Store.root().seasons[1].firsts.achv_tiers == nil, "and excluded from the history")
     end
@@ -750,13 +750,69 @@ return function(T)
         check(revoke(boss, "alice", ACH, 0), "tiers from before the death revoked")
         expect(acc, sum(acc), s, "the season keeps those since")
 
-        -- a season that began under an older version: no record, so all of them come off it (never below 0)
+        -- a season that began under an older version: whose tiers its number is made of is not known, so they may come
+        -- off it; what is earned after the update is known, and stays
+        Q, boss, acc = start()
+        push(KILLS, 1000)
+        acc.achvSeason = nil
+        check(revoke(boss, "alice", ACH, 1), "no record, two revoked")
+        expect(acc, 1, 1, "off both")
+        push("zombie.kills.axe", 25)
+        expect(acc, 2, 2, "one earned after the update")
+        check(revoke(boss, "alice", ACH, 0), "the last one revoked")
+        expect(acc, 1, 1, "off both")
         Q, boss, acc = start()
         push(KILLS, 1000)
         acc.achvSeason = nil
         push("zombie.kills.axe", 25)
-        check(acc.achvSeason == nil and revoke(boss, "alice", ACH, 1), "no record, two revoked")
-        expect(acc, 2, 2, "off both")
+        check(revoke(boss, "alice", "kills_axe", 0) and revoke(boss, "alice", ACH, 0), "one from after the update, then the three from before")
+        expect(acc, 0, 0, "nothing left")
+        Q, boss, acc = start()
+        push(KILLS, 1000)
+        acc.achvSeason, acc.season[TIERS] = nil, nil     -- all of an earlier season
+        push("zombie.kills.axe", 25)
+        check(revoke(boss, "alice", ACH, 0), "three of an earlier season revoked")
+        expect(acc, 1, 1, "the season keeps the one earned after the update")
+        check(revoke(boss, "alice", "kills_axe", 0), "that one revoked")
+        expect(acc, 0, 0, "nothing left")
+
+        -- a tier over the ceiling a minute (ceilings, lowered by the owner) is not counted: a revoke must not take it off
+        local function capped(n, tiers)
+            Q, boss, acc = start()
+            if tiers then check(lower(boss, ACH, tiers), "thresholds lowered") end
+            Q.Config.get().ceilings[TIERS] = n
+        end
+        local function two()   -- in the same minute
+            Q.Stats.add("alice", KILLS, 25)
+            Q.Stats.add("alice", "zombie.kills.axe", 25)
+        end
+        capped(1)
+        two()
+        check(acc.achv.kills_axe == 1 and acc.achv[ACH] == 1, "two tiers in a minute")
+        expect(acc, 1, 1, "one counted")
+        check(revoke(boss, "alice", "kills_axe", 0), "the uncounted one revoked")
+        expect(acc, 1, 1, "nothing comes off")
+        T.advance(60000)
+        push("zombie.kills.axe", 25)
+        expect(acc, 2, 2, "earned again, counted")
+        check(revoke(boss, "alice", "kills_axe", 0), "revoked again")
+        expect(acc, 1, 1, "and now it comes off")
+        capped(2, { 25, 26, 27, 5000, 12500 })
+        push(KILLS, 27)
+        expect(acc, 2, 2, "three tiers at once, two counted")
+        check(revoke(boss, "alice", ACH, 2), "tier III revoked")
+        expect(acc, 2, 2, "the one over the ceiling")
+        check(revoke(boss, "alice", ACH, 1), "tier II revoked")
+        expect(acc, 1, 1, "counted")
+        capped(1)
+        two()
+        T.now = Q.Store.root().season.endMs + 1000
+        T.tick(15)
+        acc = Q.Store.account("alice")
+        push("zombie.kills.spear", 25)
+        expect(acc, 2, 1, "a new season, one earned")
+        check(revoke(boss, "alice", "kills_axe", 0), "the uncounted one of the last season revoked")
+        expect(acc, 2, 1, "nothing comes off")
 
         -- the achievements that look at the count
         local function progress(id)
@@ -783,5 +839,15 @@ return function(T)
         T.advance(60000)
         T.tick(2)
         check(acc.achv.achv_tiers == 1, "nor unlock the next tier")
+
+        -- revoked to nothing, then another one: it has no tier to keep
+        Q, boss, acc = start()
+        push(KILLS, 1000)
+        acc.total[TIERS], acc.achv.achv_tiers = 14, 1
+        check(revoke(boss, "alice", "achv_tiers", 0) and progress("achv_tiers") == 0, "the collector revoked to nothing")
+        push("zombie.kills.axe", 25)
+        check(progress("achv_tiers") == 1 and revoke(boss, "alice", ACH, 1), "one earned, two of another one revoked")
+        check(acc.total[TIERS] == 12 and progress("achv_tiers") == 0 and acc.achv.achv_tiers == nil,
+            "its progress stops at 0, not below (" .. progress("achv_tiers") .. ")")
     end
 end

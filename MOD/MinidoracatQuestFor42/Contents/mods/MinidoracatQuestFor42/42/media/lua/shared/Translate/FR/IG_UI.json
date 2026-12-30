@@ -205,7 +205,7 @@
   "IGUI_MQ_Admin_ExcludeAsk": "Exclure %1 (%2 points) des récompenses de cette saison ?",
   "IGUI_MQ_Admin_Reason": "Motif (obligatoire)",
   "IGUI_MQ_Admin_PayConfirm": "Confirmer et verser...",
-  "IGUI_MQ_Admin_PayAsk": "Verser les récompenses de la saison %1 à %2 comptes (%3 exclus) ? Cette action est irréversible.",
+  "IGUI_MQ_Admin_PayAsk": "La liste de la saison %1 compte %2 comptes (%3 exclus). Verser les récompenses ? Cette action est irréversible.",
   "IGUI_MQ_Admin_PayNow": "Verser les récompenses",
   "IGUI_MQ_Admin_Paid": "Versement des récompenses en cours.",
   "IGUI_MQ_Admin_RewardsHead": "Récompenses de saison",

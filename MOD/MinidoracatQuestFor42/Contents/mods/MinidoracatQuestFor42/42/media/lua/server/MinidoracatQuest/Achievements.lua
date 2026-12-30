@@ -132,8 +132,17 @@ local function broadcastable(cfg, d, tier)
     return tier >= min or (#d.tiers < min and tier == #d.tiers)
 end
 
+-- acc.achvSeason: how many tiers of each achievement this season's count holds, for revoke; a new season and the death
+-- wipe empty it. In a season begun under an older version nobody knows whose the ones so far are: they go under UNKNOWN.
+local UNKNOWN = "*"   -- no achievement id
+local function seasonTiers(acc)
+    if acc.achvSeason == nil then acc.achvSeason = { [UNKNOWN] = acc.season[A.TIER_STAT] } end
+    return acc.achvSeason
+end
+
 -- rules.achvNoRank (issue #8, owner 2026-12-30, off by default): the points of what is unlocked while it is on stay out
--- of the season. acc.achvNoRank remembers those tiers for revoke, one number per achievement (tier t = 2^(t-1)).
+-- of the season. acc.achvNoRank remembers those tiers for revoke, one number per achievement (tier t = 2^(t-1));
+-- acc.achvOver, the same way, the tiers the achievement count left out (more in a minute than its ceiling).
 local function unlock(acc, user, d, from, to, cfg, quiet, noBroadcast, rise)
     local noRank = not quiet and cfg.rules and cfg.rules.achvNoRank
     for t = from + 1, to do
@@ -168,10 +177,15 @@ local function unlock(acc, user, d, from, to, cfg, quiet, noBroadcast, rise)
         MQ.Stats.seed(acc, user, A.TIER_STAT, total)
     elseif MQ.Stats.def(A.TIER_STAT) then
         -- the count can unlock achv_tiers in turn: what a catch-up unlocks is no server-wide news either
+        local season = seasonTiers(acc)
         local ok, n = MQ.Stats.add(user, A.TIER_STAT, to - from,
             { noBroadcast = noBroadcast, rise = d.stat == A.TIER_STAT and rise or nil })
-        local season = acc.achvSeason
-        if ok and season then season[d.id] = (season[d.id] or 0) + n end
+        n = ok and n or 0
+        if n > 0 then season[d.id] = (season[d.id] or 0) + n end
+        if n < to - from then   -- over the ceiling a minute; added to: an unlock in the call above may have marked higher ones
+            acc.achvOver = acc.achvOver or {}
+            acc.achvOver[d.id] = (acc.achvOver[d.id] or 0) + 2 ^ to - 2 ^ (from + n)
+        end
     end
 end
 
@@ -250,8 +264,8 @@ end
 -- may be spent already); progress restarts from the toTier threshold so the same stat value does not unlock it
 -- again. Titles go by titleSrc, so a title the admin renamed after the grant goes as well; a title without a record
 -- (granted before titleSrc) goes by the configured id and the definition's default id of the tier.
--- The tiers also leave the achievement count (A.TIER_STAT): the lifetime number, and the season's as far as they were
--- counted in this season (acc.achvSeason: how many tiers per achievement; a new season and the death wipe empty it).
+-- The tiers also leave the achievement count (A.TIER_STAT) as far as they were counted: the lifetime number but for the
+-- tiers in acc.achvOver, the season's what seasonTiers knows of this achievement, then of no achievement in particular.
 function A.revoke(user, achId, toTier, reason, actor)
     local acc = MQ.Store.account(user, false)
     if not acc then return false, code("NOT_FOUND") end
@@ -262,6 +276,8 @@ function A.revoke(user, achId, toTier, reason, actor)
     if type(toTier) ~= "number" or toTier < 0 or toTier >= cur then return false, code("BAD_ARGS") end
     local lost, noRank = 0, 0   -- noRank: the part of lost that never entered the season
     local marks = acc.achvNoRank and acc.achvNoRank[achId] or 0
+    local over = acc.achvOver and acc.achvOver[achId] or 0
+    local n = cur - toTier   -- the tiers that were counted
     local worn = acc.title
     local src = acc.titleSrc or {}
     local gone, drop = {}, {}
@@ -269,6 +285,7 @@ function A.revoke(user, achId, toTier, reason, actor)
         local pts = d.pts[t] or 0
         lost = lost + pts
         if math.floor(marks / 2 ^ (t - 1)) % 2 == 1 then noRank = noRank + pts end
+        if math.floor(over / 2 ^ (t - 1)) % 2 == 1 then n = n - 1 end
         gone["a:" .. achId .. ":" .. t] = true
         local set, def = d.titles[t], d.defTitles[t]
         if set ~= nil and src[set] == nil then drop[#drop + 1] = set end
@@ -291,15 +308,20 @@ function A.revoke(user, achId, toTier, reason, actor)
         local kept = marks % 2 ^ toTier
         acc.achvNoRank[achId] = kept > 0 and kept or nil
     end
+    if over > 0 then
+        local kept = over % 2 ^ toTier
+        acc.achvOver[achId] = kept > 0 and kept or nil
+    end
     acc.achv[achId] = toTier > 0 and toTier or nil
     acc.achvOff = acc.achvOff or {}
-    local n, count = cur - toTier, acc.total[A.TIER_STAT] or 0
-    local inSeason = n   -- no achvSeason: the season began under an older version, taken as counted in it like the points
-    if acc.achvSeason then
-        local counted = acc.achvSeason[achId] or 0
-        inSeason = math.min(n, counted)
-        acc.achvSeason[achId] = counted > inSeason and counted - inSeason or nil
+    local season, inSeason = seasonTiers(acc), 0
+    for _, id in ipairs({ achId, UNKNOWN }) do
+        local have = season[id] or 0
+        local take = math.min(n - inSeason, have)
+        season[id] = have > take and have - take or nil
+        inSeason = inSeason + take
     end
+    local count = acc.total[A.TIER_STAT] or 0
     local left = math.max(0, count - n)
     acc.total[A.TIER_STAT] = left
     acc.season[A.TIER_STAT] = math.max(0, (acc.season[A.TIER_STAT] or 0) - inSeason)

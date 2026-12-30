@@ -192,7 +192,8 @@ Account = {
   towns = {},                                   -- townId -> true
   achv = {},                                    -- achId -> 最高已解鎖等級
   achvOff = nil,                                -- achId -> 撤銷時從累計扣掉的量（累計－保留級門檻）；判定、成就卡片、追蹤面板都用「值－achvOff」（issue #7）
-  achvSeason = {},                              -- achId -> 本季算進 `season["achv.tiers"]` 的級數；撤銷時本季成就數最多只扣這麼多。換季與死亡清成績時清空；沒有這個欄位＝舊版開始的那一季，撤幾級就扣幾級
+  achvSeason = {},                              -- achId -> 本季算進 `season["achv.tiers"]` 的級數；撤銷時本季成就數最多只扣這麼多。換季與死亡清成績時清空；沒有這個欄位＝舊版開始的那一季，第一次用到時把當下的本季數記在 `"*"`（不知道是哪項成就的）
+  achvOver = nil,                               -- achId -> 位元和（第 t 級＝2^(t-1)）：超過 `achv.tiers` 每分鐘上限、沒算進成就數的級；撤銷時累計與本季都不扣這些級
   achvNoRank = nil,                             -- achId -> 位元和（第 t 級＝2^(t-1)）：`rules.achvNoRank` 開著時解鎖、積分沒進本季的級；撤銷時本季不扣這些級（issue #8）
   titles = {}, title = nil,                     -- titleId -> true；目前使用的稱號
   titleAt = nil,                                -- titleId -> 第一次拿到的伺服器時間（ms）；所有發稱號的地方都走 Store.grantTitle，撤銷時一起刪；設計稿 r13 之前拿到的沒有時間，不回補
@@ -462,8 +463,9 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 - `rules.achvNoRank`（issue #8，服主 2026-12-30，預設關，管理面板「賽季」分頁）：開著時解鎖的成就積分只加累計與餘額，不加本季。看解鎖那一刻的設定，開、關都不追溯。匯入（`quiet`）照舊只加累計、不記號。
   - `acc.achvNoRank[achId]` 記哪幾級沒進本季；`Achievements.revoke` 的累計照扣全部，本季只扣沒記號的級，再清掉收回的那幾級的記號。事件 `revoke` 帶 `noRank`＝收回的積分裡沒進本季的分數，是 0 就省略。
   - 玩家看到的：開著時，本季綜合榜（`points` 榜、本季）與成就頁各一行 `IGUI_MQ_UI_AchvNoRank`；那個榜沒有人時的說明只提每日任務。
-- 撤銷也扣成就數（`achv.tiers`，卡 #829，服主 2026-12-30）：`total` 扣撤掉的級數；`season` 只扣 `acc.achvSeason[achId]` 記到的（前幾季、匯入、死亡清成績之前拿的不在本季的數裡），最低 0。重新拿到時照常加回。
-  - 其他看 `achv.tiers` 的成就不連帶收回；之前撤銷過、有 `achvOff` 的，差額跟著調小，進度最低停在保留等級的門檻（門檻後來調高的，不高於撤銷前的進度），不會變成要多拿一次。
+- 撤銷也扣成就數（`achv.tiers`，卡 #829，服主 2026-12-30）：`total` 扣撤掉的級數，不含 `acc.achvOver` 記號的（當初超過每分鐘上限、沒算進去）；`season` 只扣 `acc.achvSeason[achId]` 記到的（前幾季、匯入、死亡清成績之前拿的不在本季的數裡），最低 0。重新拿到時照常加回。
+  - 舊版開始的那一季：更新前算進去的分不出是哪項成就，記在 `achvSeason["*"]`，撤銷時這項成就自己的不夠扣就從這裡扣（所以那一季撤前幾季拿的，仍可能扣到更新前的本季數）；更新後拿到的分得出來，不會被別項的撤銷扣掉。
+  - 其他看 `achv.tiers` 的成就不連帶收回；之前撤銷過、有 `achvOff` 的，差額跟著調小，進度最低停在保留等級的門檻（門檻後來調高的，不高於撤銷前的進度；剩下的累計本身低於門檻時就是累計，不補），不會變成要多拿一次。
   - 改版前撤銷而多算的不補扣：累計多算＝`total["achv.tiers"]` 減 `acc.achv` 各等級的和；本季的只能從 `events-*.json` 的 `revoke` 對。
 - `Import.baseline(acc, user, player)`：每個帳號一次（`hello` 時）。目前角色的擊殺數、存活天數、35 個技能等級寫進 `total`，擊殺數與存活天數也寫進 `life`（原版的這兩個數是這個角色的）；擊殺數是 0 時，存活天數同時匯入 `pacifist.days`（不匯入的話，下一次輪詢會當成玩出來的，發可兌換的積分；服主 2026-12-24，issue #7）。符合的成就安靜解鎖。其他統計沒有舊值，從裝上那天開始算。
 - `Exchange.init()`：`OnServerStarted` 探測 `MinidoracatEconomy.v1`，須支援 `CAPABILITIES.loginNameOnly == true` 才可兌換；缺席或版本不符不新增扣點、不重送、不退款，已排隊交易保留 `ex:<登入名>:<序號>`。就緒後才 `registerSource({ modId = "MinidoracatQuestFor42", nameKey = "IGUI_MQ_Name", displayName = { EN = "Quests & Achievements" }, currencies = { "survivor" }, reasonCodes = { "mq_exchange" } })`。經濟系統的管理台用 `IGUI_MinidoracatEconomy_Reason_<原因碼>` 顯示原因（`ECWidgets.lua` `U.reasonText`，找不到鍵才寫「其他模組的原因：<碼>」）；這個鍵放在本 MOD 的 16 種語言翻譯檔，原因碼加 `mq_` 前綴，避免和其他整合來源的碼共用同一個鍵。`Exchange.available()`。`Exchange.request(acc, user, amount, sseq, rid)` → ok, code, { state, coins }。`Exchange.made(acc, sseq, rid)` → { state, coins } 或 nil（`exchange` 指令的 `done`，規則在 §5.10）。`Exchange.tick(now)`：排隊重試，有一筆結束就標記 `points` 與 `exchange` 要重送。
@@ -592,7 +594,7 @@ boards[i] = { id = "kills", cat = "combat", stat = "zombie.kills", periods = { "
 | `diff.preview` | `preset: str`、`mult: num?` | `changes`、`rows`、`estimate` |
 | `season.preview` | `days: int` | `endMs`、`nextStartMs` |
 | `season.apply` | `days: int` | `endMs` |
-| `season.review` | — | `state`、`frozenAt`、`rows = { { rank, user, pts, anomalies, excluded, reason, boards? } }`、`firsts?`（只當其他榜第 1 名的人，同樣的欄位但沒有 `rank`；舊版凍結的那一季沒有 `pts`、`anomalies`）、`noTitles?`（`rewards.firstTitles` 關著，`firsts` 的人領不到東西）。`boards`＝這個人第 1 名的榜 id |
+| `season.review` | — | `state`、`frozenAt`、`rows = { { rank, user, pts, anomalies, excluded, reason, boards? } }`、`firsts?`（只當其他榜第 1 名的人，同樣的欄位但沒有 `rank`；舊版凍結的那一季沒有 `pts`、`anomalies`）。`boards`＝這個人第 1 名的榜 id |
 | `season.exclude` | `user: str`、`on: bool`、`reason: text?` | — |
 | `season.confirm` | — | — |
 | `event.add` | `name: text`、`theme: str`、`mult: num`、`startMs: num`、`endMs: num` | `id` |

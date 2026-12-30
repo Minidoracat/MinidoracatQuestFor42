@@ -205,7 +205,7 @@
   "IGUI_MQ_Admin_ExcludeAsk": "%1 계정(%2 포인트)을 이번 시즌 보상에서 제외하시겠습니까?",
   "IGUI_MQ_Admin_Reason": "사유 (필수)",
   "IGUI_MQ_Admin_PayConfirm": "확인 후 지급...",
-  "IGUI_MQ_Admin_PayAsk": "시즌 %1 보상을 %2개 계정에 지급하시겠습니까? (%3개 제외) 이 작업은 되돌릴 수 없습니다.",
+  "IGUI_MQ_Admin_PayAsk": "시즌 %1 정산 명단에는 계정이 %2개 있습니다 (%3개 제외). 보상을 지급하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
   "IGUI_MQ_Admin_PayNow": "보상 지급",
   "IGUI_MQ_Admin_Paid": "보상 지급을 시작합니다.",
   "IGUI_MQ_Admin_RewardsHead": "시즌 보상",

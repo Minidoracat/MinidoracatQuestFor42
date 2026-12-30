@@ -205,7 +205,7 @@
   "IGUI_MQ_Admin_ExcludeAsk": "%1 (%2ポイント) を今シーズンの報酬から除外しますか?",
   "IGUI_MQ_Admin_Reason": "理由 (必須)",
   "IGUI_MQ_Admin_PayConfirm": "確認して配布...",
-  "IGUI_MQ_Admin_PayAsk": "シーズン%1の報酬を%2件のアカウントに配布します (%3件は除外)。この操作は取り消せません。よろしいですか?",
+  "IGUI_MQ_Admin_PayAsk": "シーズン%1の確定リストは%2件のアカウントです (%3件は除外)。報酬を配布しますか? この操作は取り消せません。",
   "IGUI_MQ_Admin_PayNow": "報酬を配布",
   "IGUI_MQ_Admin_Paid": "報酬を配布しています。",
   "IGUI_MQ_Admin_RewardsHead": "シーズン報酬",

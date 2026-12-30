@@ -205,7 +205,7 @@
   "IGUI_MQ_Admin_ExcludeAsk": "%1 (%2 puan) bu sezonun ödüllerinden hariç tutulsun mu?",
   "IGUI_MQ_Admin_Reason": "Neden (zorunlu)",
   "IGUI_MQ_Admin_PayConfirm": "Onayla ve öde...",
-  "IGUI_MQ_Admin_PayAsk": "%1. sezon ödülleri %2 hesaba ödensin mi (%3 hariç)? Bu işlem geri alınamaz.",
+  "IGUI_MQ_Admin_PayAsk": "%1. sezon listesinde %2 hesap var (%3 hariç). Ödüller ödensin mi? Bu işlem geri alınamaz.",
   "IGUI_MQ_Admin_PayNow": "Ödülleri öde",
   "IGUI_MQ_Admin_Paid": "Ödüller ödeniyor.",
   "IGUI_MQ_Admin_RewardsHead": "Sezon ödülleri",

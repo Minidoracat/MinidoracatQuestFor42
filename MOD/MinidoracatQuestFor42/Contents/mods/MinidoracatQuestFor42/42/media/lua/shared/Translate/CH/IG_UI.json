@@ -205,7 +205,7 @@
   "IGUI_MQ_Admin_ExcludeAsk": "要把 %1（%2 積分）排除在本季獎勵外嗎？",
   "IGUI_MQ_Admin_Reason": "原因（必填）",
   "IGUI_MQ_Admin_PayConfirm": "確認並發放...",
-  "IGUI_MQ_Admin_PayAsk": "要發放第 %1 季獎勵給 %2 個帳號（排除 %3 個）嗎？發放後不能復原。",
+  "IGUI_MQ_Admin_PayAsk": "第 %1 季的結算名單有 %2 個帳號，其中 %3 個排除領獎。要發放獎勵嗎？發放後不能復原。",
   "IGUI_MQ_Admin_PayNow": "發放獎勵",
   "IGUI_MQ_Admin_Paid": "開始發放獎勵。",
   "IGUI_MQ_Admin_RewardsHead": "賽季獎勵",

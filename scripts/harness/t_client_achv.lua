@@ -108,6 +108,20 @@ return function(T)
     check(acc.achv.achv_tiers == 3 and reads(cards().achv_tiers, 151, 300) and row("achv_tiers").prog == 151,
         "a minute later the card and the tracker both read 151 / 300")
 
+    -- the last revoke takes the tier away and leaves state.achvOff as it was: a key that is gone is a change too
+    T.section("the count of tiers itself revoked to nothing while the page is open")
+    boot()
+    check(tiers("achv_tiers", { 1, 50, 150, 300, 450 }), "the first tier at 1")
+    push(KILLS, 25)
+    revoke("achv_tiers", 0)
+    push("zombie.kills.axe", 25)
+    revoke("kills_axe", 0)
+    T.cmd(p, "pin", { id = "a:achv_tiers", on = true })
+    check(acc.achv.achv_tiers == 1 and acc.total["achv.tiers"] == 2 and acc.achvOff.achv_tiers == 1
+        and reads(fresh().achv_tiers, 1, 50), "2 counted, 1 of them taken off: 1 / 50")
+    check(revoke("achv_tiers", 0) and acc.total["achv.tiers"] == 1 and acc.achvOff.achv_tiers == 1, "revoked, the same taken off")
+    check(reads(cards().achv_tiers, 0, 1) and row("achv_tiers").prog == 0, "the card and the tracker both read 0 / 1")
+
     T.section("issue #7: a one-life achievement revoked, then a new character")
     boot({ hours = 120 * 24 })
     check(acc.achv.life_days == 3 and revoke("life_days", 2) and reads(cards().life_days, 30, 100), "day 120, revoked to tier II: 30 / 100")

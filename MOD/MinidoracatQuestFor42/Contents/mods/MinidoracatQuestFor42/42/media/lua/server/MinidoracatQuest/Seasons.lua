@@ -157,7 +157,6 @@ function Se.review()
             out.rows[i] = { rank = i, user = r.user, pts = r.pts, anomalies = r.anomalies, excluded = why ~= nil, reason = why }
         end
         out.firsts = addFirsts(s, f, out.rows)
-        out.noTitles = MQ.Config.get().rewards.firstTitles == false or nil   -- the entries in firsts get nothing then
     end
     return out
 end

@@ -205,7 +205,7 @@
   "IGUI_MQ_Admin_ExcludeAsk": "要把 %1（%2 积分）排除在本季奖励外吗？",
   "IGUI_MQ_Admin_Reason": "原因（必填）",
   "IGUI_MQ_Admin_PayConfirm": "确认并发放...",
-  "IGUI_MQ_Admin_PayAsk": "要发放第 %1 季奖励给 %2 个账号（排除 %3 个）吗？发放后不能还原。",
+  "IGUI_MQ_Admin_PayAsk": "第 %1 季的结算名单有 %2 个账号，其中 %3 个排除领奖。要发放奖励吗？发放后不能还原。",
   "IGUI_MQ_Admin_PayNow": "发放奖励",
   "IGUI_MQ_Admin_Paid": "开始发放奖励。",
   "IGUI_MQ_Admin_RewardsHead": "赛季奖励",

@@ -570,13 +570,11 @@ local function onSeasonConfirm(P)
     local d = pg.data
     local n, ex = 0, 0
     for _, r in ipairs(reviewRows(d)) do
-        if r.rank or not d.noTitles then
-            n = n + 1
-            if r.excluded then ex = ex + 1 end
-        end
+        n = n + 1
+        if r.excluded then ex = ex + 1 end
     end
     A.ask(P, { title = getText("IGUI_MQ_Admin_PayConfirm"), danger = true,
-        text = getText("IGUI_MQ_Admin_PayAsk", tostring(d.frozenNo or d.no or "?"), n - ex, ex), confirm = getText("IGUI_MQ_Admin_PayNow"),
+        text = getText("IGUI_MQ_Admin_PayAsk", tostring(d.frozenNo or d.no or "?"), n, ex), confirm = getText("IGUI_MQ_Admin_PayNow"),
         onOk = function()
             A.send(P, "season.confirm", {}, function(res)
                 if not res.ok then return A.fail(P, res) end

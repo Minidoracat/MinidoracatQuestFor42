@@ -205,7 +205,7 @@
   "IGUI_MQ_Admin_ExcludeAsk": "Wykluczyć %1 (%2 pkt) z nagród tego sezonu?",
   "IGUI_MQ_Admin_Reason": "Powód (wymagany)",
   "IGUI_MQ_Admin_PayConfirm": "Potwierdź i wypłać...",
-  "IGUI_MQ_Admin_PayAsk": "Wypłacić nagrody sezonu %1 dla kont: %2 (wykluczone: %3)? Tego nie można cofnąć.",
+  "IGUI_MQ_Admin_PayAsk": "Lista sezonu %1, konta: %2 (wykluczone: %3). Wypłacić nagrody? Tego nie można cofnąć.",
   "IGUI_MQ_Admin_PayNow": "Wypłać nagrody",
   "IGUI_MQ_Admin_Paid": "Wypłacanie nagród.",
   "IGUI_MQ_Admin_RewardsHead": "Nagrody sezonowe",

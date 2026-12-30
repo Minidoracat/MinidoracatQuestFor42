@@ -1,22 +1,21 @@
-[h1]Minidoracat Quests & Achievements for B42 42.23.0-0.11.4[/h1]
-[i]2026-12-25[/i]
+[h1]Minidoracat Quests & Achievements for B42 42.23.0-0.12.0[/h1]
+[i]2026-12-30[/i]
 
 [b]English summary[/b]
 [list]
-[*] After an admin takes achievement tiers back, the cards and the tracker panel show the progress that really counts, instead of a full bar that never levels up. Earlier cases are corrected too.
-[*] When an admin lowers an achievement's threshold, players online get the tiers they already reached within about a minute, without logging in again. Points are paid once and only that player is told.
-[*] Switching tabs quickly no longer shows a loading error. My records, Hordes and Squad contracts update by themselves.
-[*] Turning the tracker panel back on shows your current daily and weekly quest progress within about a second.
-[*] Long Life counts the days your character had already survived when this mod was added to an old save. In that case Pacifist no longer gives points you can exchange.
-[*] Both the server and the players need this version to see the corrected progress. Mixed versions still work and show progress as before.
+[*] New admin option, off by default: "Achievement points do not count toward season rank" (Admin > Season). Points from new achievements can still be spent and exchanged, but no longer raise a player's season rank.
+[*] When it is on, the season's overall board, its top 10 rewards and titles, and the participation reward ignore achievement points. All-time points and the other leaderboards stay the same.
+[*] When it is on, players see a one-line note on the season's overall board and on the Achievements page.
+[*] It starts the moment it is applied: points already counted are not taken back, and turning it off does not add the ones left out. For a fair season, turn it on right after a new season starts.
 [/list]
 
-[h3]🔧 修正[/h3]
+[h3]✨ 新增[/h3]
 [list]
-[*] [b]成就等級被管理員收回後，卡片顯示進度已滿卻不升級[/b]：成就頁和追蹤面板現在顯示收回後真正剩下的進度（例如收回到第 II 級就從 250／1,000 開始），舊的收回也一併改正。收回和重新拿到的規則不變。伺服器和玩家都要更新到這一版才看得到。
-[*] [b]管理員把成就門檻調低後，在線上的玩家一直沒升級[/b]：已經達到的等級現在約一分鐘內就會補上，不用重新登入。積分照發一次，只通知本人。以前登入補發時，「收藏家」這種跟著解鎖的成就偶爾會多發一則全服通知，現在不會了；靠自己玩達到的等級照常通知全服。
-[*] [b]很快切換分頁時跳出「無法讀取紀錄」[/b]：打開成就頁後馬上切到「我的紀錄」「屍潮任務」或「小隊合約」，不會再跳出這行字，資料會自動更新。
-[*] [b]重新打開追蹤面板，任務進度停在關掉前的數字[/b]：面板關著時做的每日任務、每週任務，打開面板後約一秒內就會顯示現在的進度；限時活動加倍的積分也會一起更新。
-[*] [b]「長命百歲」[/b]：在舊存檔裝上本 MOD 時，第一次登入就會顯示這個角色已經活了幾天，不用等到下一次更新；死亡後追蹤面板的單命進度也會馬上重算。
-[*] [b]「和平主義者」[/b]：在舊存檔裝上本 MOD 時，沒殺過殭屍、又已經活到門檻（預設 7 天）的角色會安靜解鎖，積分只進「累計賺到」，和其他匯入的成就一樣。以前會多給可以兌換的積分；已經拿到的不追回。
+[*] [b]成就積分可以不算進本季排名[/b]（預設關閉）：管理面板「賽季」分頁多了「成就積分不算進本季排名」，由管理員決定要不要打開。
+[list]
+[*] 打開後，新解鎖的成就積分照樣進「積分餘額」（能花、能兌換），也照樣算進「累計賺到」和總榜，只有「本季賺到」不加。
+[*] 本季綜合榜的名次、前 10 名的獎勵與稱號、參加獎門檻都不看它。其他排行榜不受影響。
+[*] 本季綜合榜和成就頁各多一行說明，讓玩家知道這台伺服器的規則。
+[*] 從套用那一刻起才算：之前已經算進本季的不扣，關掉後中間沒算的也不補。想讓整季公平，請在新的一季剛開始時打開。
+[/list]
 [/list]

@@ -1,21 +1,21 @@
-[h1]Minidoracat Quests & Achievements for B42 42.23.0-0.12.0[/h1]
-[i]2026-12-30[/i]
+[h1]Minidoracat Quests & Achievements for B42 42.23.0-0.12.1[/h1]
+[i]2026-12-31[/i]
 
 [b]English summary[/b]
 [list]
-[*] New admin option, off by default: "Achievement points do not count toward season rank" (Admin > Season). Points from new achievements can still be spent and exchanged, but no longer raise a player's season rank.
-[*] When it is on, the season's overall board, its top 10 rewards and titles, and the participation reward ignore achievement points. All-time points and the other leaderboards stay the same.
-[*] When it is on, players see a one-line note on the season's overall board and on the Achievements page.
-[*] It starts the moment it is applied: points already counted are not taken back, and turning it off does not add the ones left out. For a fair season, turn it on right after a new season starts.
+[*] Season settlement list: players who are #1 on another leaderboard are now listed too, even without an overall rank. Admins can exclude them: no title is given, and second place does not move up.
+[*] Fixed: when an admin revoked an achievement, the player's achievement tier count did not go down, and earning it again counted it twice. The count now goes down, all-time and this season.
+[*] In the season during which you update, a revoke may take too much off that season's count: achievements earned before the update cannot be told apart. Counts that were already too high stay as they are.
 [/list]
 
-[h3]✨ 新增[/h3]
+[h3]🔄 變更[/h3]
 [list]
-[*] [b]成就積分可以不算進本季排名[/b]（預設關閉）：管理面板「賽季」分頁多了「成就積分不算進本季排名」，由管理員決定要不要打開。
-[list]
-[*] 打開後，新解鎖的成就積分照樣進「積分餘額」（能花、能兌換），也照樣算進「累計賺到」和總榜，只有「本季賺到」不加。
-[*] 本季綜合榜的名次、前 10 名的獎勵與稱號、參加獎門檻都不看它。其他排行榜不受影響。
-[*] 本季綜合榜和成就頁各多一行說明，讓玩家知道這台伺服器的規則。
-[*] 從套用那一刻起才算：之前已經算進本季的不扣，關掉後中間沒算的也不補。想讓整季公平，請在新的一季剛開始時打開。
+[*] 賽季結算名單多列出其他排行榜的第 1 名：以前只列綜合榜的人，靠其他榜拿第 1 名的人沒辦法排除，稱號照發。現在同一張名單就能排除，稱號不發、第 2 名不遞補。
+[*] 發放賽季獎勵前的確認，改成寫這一季的名單有幾個帳號、其中幾個排除領獎。
 [/list]
+
+[h3]🔧 修正[/h3]
+[list]
+[*] 管理員收回成就後，「成就數」沒有跟著減少，排名會多算，重新拿到時還會再加一次。現在會一起扣，本季的只扣這一季拿到的（更新前的分不出來，更新的那一季可能多扣）；以前已經多算的不會自動調回。
+[*] 「收藏家」成就全部收回後，開著的成就頁不會再停在舊進度。
 [/list]
